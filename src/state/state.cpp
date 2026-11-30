@@ -100,8 +100,8 @@ char gram_argcheck(const Value &type) {
     return t;
 }
 
-void throwLyapError(bool discrete, keel::control::ControlStatus st) {
-    if (st == keel::control::ControlStatus::kOk) return;
+void throwLyapError(bool discrete, keel::Error err) {
+    if (err.is_ok()) return;
     const char *fn = discrete ? "dlyap" : "lyap";
     throw Error(discrete
                     ? "dlyap: system is singular (A has eigenvalues with product 1)"
@@ -120,18 +120,30 @@ Value ctrb_AB(const Value &Av, const Value &Bv, keel::Allocator *mr) {
     if (Bv.dims().rows() != n)
         throw Error("ctrb: B must have the same row count as A", 0, 0, "ctrb", "", "numkit:ctrb:B");
 
+    if (n == 0 || m == 0) {
+        return Value::matrix(n, n * m, (Av.isComplex() || Bv.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+    }
+
     if (Av.isComplex() || Bv.isComplex()) {
         const auto A = readCMat(Av, n, n, mr);
         const auto B = readCMat(Bv, n, m, mr);
         keel::Array<keel::c64> Co(n * (n * m), keel::c64(0.0, 0.0), mr);
-        (void)keel::control::ctrb_c64(A.as_ref(), n, B.as_ref(), m, Co.as_mut_ref(), mr);
+        (void)keel::control::ctrb(
+            keel::MatRef<keel::c64>(A.as_ref(), n, n),
+            keel::MatRef<keel::c64>(B.as_ref(), n, m),
+            keel::MutMatRef<keel::c64>(Co.as_mut_ref(), n, n * m),
+            mr);
         return cmatFromVec(n, n * m, Co.as_ref(), mr);
     }
 
     const auto A = readMat(Av, n, n, mr);
     const auto B = readMat(Bv, n, m, mr);
     keel::Array<keel::f64> Co(n * (n * m), 0.0, mr);
-    (void)keel::control::ctrb(A.as_ref(), n, B.as_ref(), m, Co.as_mut_ref(), mr);
+    (void)keel::control::ctrb(
+        keel::MatRef<keel::f64>(A.as_ref(), n, n),
+        keel::MatRef<keel::f64>(B.as_ref(), n, m),
+        keel::MutMatRef<keel::f64>(Co.as_mut_ref(), n, n * m),
+        mr);
     return matFromVec(n, n * m, Co.as_ref(), mr);
 }
 
@@ -144,18 +156,30 @@ Value obsv_AC(const Value &Av, const Value &Cv, keel::Allocator *mr) {
     if (Cv.dims().cols() != n)
         throw Error("obsv: C must have the same column count as A", 0, 0, "obsv", "", "numkit:obsv:C");
 
+    if (n == 0 || p == 0) {
+        return Value::matrix(n * p, n, (Av.isComplex() || Cv.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+    }
+
     if (Av.isComplex() || Cv.isComplex()) {
         const auto A = readCMat(Av, n, n, mr);
         const auto C = readCMat(Cv, p, n, mr);
         keel::Array<keel::c64> Ob((n * p) * n, keel::c64(0.0, 0.0), mr);
-        (void)keel::control::obsv_c64(A.as_ref(), n, C.as_ref(), p, Ob.as_mut_ref(), mr);
+        (void)keel::control::obsv(
+            keel::MatRef<keel::c64>(A.as_ref(), n, n),
+            keel::MatRef<keel::c64>(C.as_ref(), p, n),
+            keel::MutMatRef<keel::c64>(Ob.as_mut_ref(), n * p, n),
+            mr);
         return cmatFromVec(n * p, n, Ob.as_ref(), mr);
     }
 
     const auto A = readMat(Av, n, n, mr);
     const auto C = readMat(Cv, p, n, mr);
     keel::Array<keel::f64> Ob((n * p) * n, 0.0, mr);
-    (void)keel::control::obsv(A.as_ref(), n, C.as_ref(), p, Ob.as_mut_ref(), mr);
+    (void)keel::control::obsv(
+        keel::MatRef<keel::f64>(A.as_ref(), n, n),
+        keel::MatRef<keel::f64>(C.as_ref(), p, n),
+        keel::MutMatRef<keel::f64>(Ob.as_mut_ref(), n * p, n),
+        mr);
     return matFromVec(n * p, n, Ob.as_ref(), mr);
 }
 
@@ -173,23 +197,28 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr) {
     auto abc = pullABC(sys, "gram", mr);
     const char t = gram_argcheck(type);
     const keel::usize n = abc.A.dims().rows();
+    if (n == 0) return Value::matrix(0, 0, ValueType::DOUBLE, mr);
     const bool discrete = (internal::ltiSampleTime(sys) != 0.0);
 
     const auto A = readMat(abc.A, n, n, mr);
     keel::Array<keel::f64> W(n * n, 0.0, mr);
-    keel::control::ControlStatus st = keel::control::ControlStatus::kOk;
+    keel::Error st = keel::Error::ok();
     if (t == 'c') {
         const keel::usize m = abc.B.dims().cols();
         const auto B = readMat(abc.B, n, m, mr);
-        st = keel::control::gram(A.as_ref(), B.as_ref(), n, m,
-                                 keel::control::GramType::kControllability, discrete,
-                                 W.as_mut_ref(), mr);
+        st = keel::control::gram(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            (m > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, m) : keel::MatRef<keel::f64>{},
+            keel::control::GramType::Controllability, discrete,
+            keel::MutMatRef<keel::f64>(W.as_mut_ref(), n, n), mr);
     } else {
         const keel::usize p = abc.C.dims().rows();
         const auto C = readMat(abc.C, p, n, mr);
-        st = keel::control::gram(A.as_ref(), C.as_ref(), n, p,
-                                 keel::control::GramType::kObservability, discrete,
-                                 W.as_mut_ref(), mr);
+        st = keel::control::gram(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            (p > 0) ? keel::MatRef<keel::f64>(C.as_ref(), p, n) : keel::MatRef<keel::f64>{},
+            keel::control::GramType::Observability, discrete,
+            keel::MutMatRef<keel::f64>(W.as_mut_ref(), n, n), mr);
     }
     throwLyapError(discrete, st);
     return matFromVec(n, n, W.as_ref(), mr);
@@ -208,15 +237,25 @@ CovarResult covar(const Value &sys, const Value &Wv, keel::Allocator *mr) {
     const auto D = readMat(abc.D, p, m, mr);
 
     const bool wScalar = (Wv.numel() == 1);
-    const keel::Array<keel::f64> W = wScalar
-        ? keel::Array<keel::f64>(1, Wv.toScalar(), mr)
-        : readMat(Wv, m, m, mr);
 
     keel::Array<keel::f64> P(p * p, 0.0, mr);
     keel::Array<keel::f64> Q(n * n, 0.0, mr);
-    const auto st = keel::control::covar(A.as_ref(), B.as_ref(), C.as_ref(), D.as_ref(),
-                                         n, m, p, W.as_ref(), wScalar, discrete,
-                                         P.as_mut_ref(), Q.as_mut_ref(), mr);
+
+    const keel::MatRef<keel::f64> aRef = (n > 0) ? keel::MatRef<keel::f64>(A.as_ref(), n, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> bRef = (n > 0 && m > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, m) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> cRef = (p > 0 && n > 0) ? keel::MatRef<keel::f64>(C.as_ref(), p, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> dRef = (p > 0 && m > 0) ? keel::MatRef<keel::f64>(D.as_ref(), p, m) : keel::MatRef<keel::f64>{};
+    const keel::MutMatRef<keel::f64> pRef = (p > 0) ? keel::MutMatRef<keel::f64>(P.as_mut_ref(), p, p) : keel::MutMatRef<keel::f64>{};
+    const keel::MutMatRef<keel::f64> qRef = (n > 0) ? keel::MutMatRef<keel::f64>(Q.as_mut_ref(), n, n) : keel::MutMatRef<keel::f64>{};
+
+    keel::Error st = keel::Error::ok();
+    if (wScalar) {
+        st = keel::control::covar(aRef, bRef, cRef, dRef, Wv.toScalar(), discrete, pRef, qRef, mr);
+    } else {
+        const auto W = readMat(Wv, m, m, mr);
+        const keel::MatRef<keel::f64> wRef = (m > 0) ? keel::MatRef<keel::f64>(W.as_ref(), m, m) : keel::MatRef<keel::f64>{};
+        st = keel::control::covar(aRef, bRef, cRef, dRef, wRef, discrete, pRef, qRef, mr);
+    }
     throwLyapError(discrete, st);
 
     CovarResult out;

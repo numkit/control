@@ -179,16 +179,46 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
         keel::MutArrayRef<keel::f64> gRef(GV.doubleDataMut(), n * (n + nu));
 
         if (method.empty() || method == "zoh") {
-            (void)keel::control::c2d_zoh(A.as_ref(), B.as_ref(), n, nu, Ts,
-                                         Ad.as_mut_ref(), Bd.as_mut_ref(), mr);
+            if (n > 0 && nu > 0) {
+                (void)keel::control::c2d_zoh(
+                    keel::MatRef<keel::f64>(A.as_ref(), n, n),
+                    keel::MatRef<keel::f64>(B.as_ref(), n, nu),
+                    Ts,
+                    keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), n, n),
+                    keel::MutMatRef<keel::f64>(Bd.as_mut_ref(), n, nu),
+                    mr);
+            } else if (n > 0) {
+                keel::Array<keel::f64> Bzero(n, 0.0, mr);
+                keel::Array<keel::f64> Bdzero(n, 0.0, mr);
+                (void)keel::control::c2d_zoh(
+                    keel::MatRef<keel::f64>(A.as_ref(), n, n),
+                    keel::MatRef<keel::f64>(Bzero.as_ref(), n, 1),
+                    Ts,
+                    keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), n, n),
+                    keel::MutMatRef<keel::f64>(Bdzero.as_mut_ref(), n, 1),
+                    mr);
+            }
             Cd = C.clone();
             Dd = D.clone();
             for (keel::usize i = 0; i < gRef.size(); ++i) gRef[i] = 0.0;
             for (keel::usize i = 0; i < n; ++i) gRef[i * n + i] = 1.0;
         } else {
-            (void)keel::control::c2d_foh(A.as_ref(), B.as_ref(), C.as_ref(), D.as_ref(),
-                                         n, nu, ny, Ts, Ad.as_mut_ref(), Bd.as_mut_ref(),
-                                         Cd.as_mut_ref(), Dd.as_mut_ref(), gRef, mr);
+            if (n == 0) {
+                Dd = D.clone();
+            } else {
+                (void)keel::control::c2d_foh(
+                    keel::MatRef<keel::f64>(A.as_ref(), n, n),
+                    (nu > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
+                    (ny > 0) ? keel::MatRef<keel::f64>(C.as_ref(), ny, n) : keel::MatRef<keel::f64>{},
+                    (ny > 0 && nu > 0) ? keel::MatRef<keel::f64>(D.as_ref(), ny, nu) : keel::MatRef<keel::f64>{},
+                    Ts,
+                    keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), n, n),
+                    (nu > 0) ? keel::MutMatRef<keel::f64>(Bd.as_mut_ref(), n, nu) : keel::MutMatRef<keel::f64>{},
+                    (ny > 0) ? keel::MutMatRef<keel::f64>(Cd.as_mut_ref(), ny, n) : keel::MutMatRef<keel::f64>{},
+                    (ny > 0 && nu > 0) ? keel::MutMatRef<keel::f64>(Dd.as_mut_ref(), ny, nu) : keel::MutMatRef<keel::f64>{},
+                    keel::MutMatRef<keel::f64>(gRef, n, n + nu),
+                    mr);
+            }
         }
 
         Value AdV = matFromVec(n, n, Ad.as_ref(), mr);
@@ -214,25 +244,50 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
     keel::f64 D_out[1] = {s.D};
 
     if (method.empty() || method == "zoh") {
-        (void)keel::control::c2d_zoh(s.A.as_ref(), s.B.as_ref(), s.n, 1, Ts,
-                                     Ad.as_mut_ref(), Bd.as_mut_ref(), mr);
+        if (s.n > 0) {
+            (void)keel::control::c2d_zoh(
+                keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
+                keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
+                Ts,
+                keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), s.n, s.n),
+                keel::MutMatRef<keel::f64>(Bd.as_mut_ref(), s.n, 1),
+                mr);
+        }
         Cd = s.C.clone();
     } else if (method == "tustin" || method == "tutsin" || method == "bilinear") {
-        if (keel::control::c2d_tustin(s.A.as_ref(), s.B.as_ref(), s.C.as_ref(),
-                                      keel::ArrayRef<keel::f64>(D_in, 1), s.n, 1, 1, Ts,
-                                      Ad.as_mut_ref(), Bd.as_mut_ref(), Cd.as_mut_ref(),
-                                      keel::MutArrayRef<keel::f64>(D_out, 1), mr) !=
-            keel::control::ControlStatus::kOk) {
-            throw Error("c2d (tustin): I − A·Ts/2 is singular",
-                        0, 0, "c2d", "", "numkit:c2d:singular");
+        if (s.n > 0) {
+            if (!keel::control::c2d_tustin(
+                    keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
+                    keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
+                    keel::MatRef<keel::f64>(s.C.as_ref(), 1, s.n),
+                    keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(D_in, 1), 1, 1),
+                    Ts,
+                    keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), s.n, s.n),
+                    keel::MutMatRef<keel::f64>(Bd.as_mut_ref(), s.n, 1),
+                    keel::MutMatRef<keel::f64>(Cd.as_mut_ref(), 1, s.n),
+                    keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(D_out, 1), 1, 1),
+                    mr).is_ok()) {
+                throw Error("c2d (tustin): I − A·Ts/2 is singular",
+                            0, 0, "c2d", "", "numkit:c2d:singular");
+            }
+            Dd = D_out[0];
         }
-        Dd = D_out[0];
     } else if (method == "foh") {
-        (void)keel::control::c2d_foh(s.A.as_ref(), s.B.as_ref(), s.C.as_ref(),
-                                     keel::ArrayRef<keel::f64>(D_in, 1), s.n, 1, 1, Ts,
-                                     Ad.as_mut_ref(), Bd.as_mut_ref(), Cd.as_mut_ref(),
-                                     keel::MutArrayRef<keel::f64>(D_out, 1), {}, mr);
-        Dd = D_out[0];
+        if (s.n > 0) {
+            (void)keel::control::c2d_foh(
+                keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
+                keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
+                keel::MatRef<keel::f64>(s.C.as_ref(), 1, s.n),
+                keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(D_in, 1), 1, 1),
+                Ts,
+                keel::MutMatRef<keel::f64>(Ad.as_mut_ref(), s.n, s.n),
+                keel::MutMatRef<keel::f64>(Bd.as_mut_ref(), s.n, 1),
+                keel::MutMatRef<keel::f64>(Cd.as_mut_ref(), 1, s.n),
+                keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(D_out, 1), 1, 1),
+                {},
+                mr);
+            Dd = D_out[0];
+        }
     } else {
         throw Error("c2d: method must be 'zoh', 'foh', or 'tustin'",
                     0, 0, "c2d", "", "numkit:c2d:method");
@@ -251,29 +306,31 @@ Value d2c(const Value &sys, keel::StringRef method, keel::Allocator *mr) {
     const keel::String k = internal::ltiKindOf(sys);
     const keel::StringRef origKind = !k.empty() ? k.as_ref() : keel::StringRef("ss");
 
+    if (s.n == 0) {
+        return packResult({}, {}, {}, s.D, 0, 0.0, origKind, mr);
+    }
+
     if (isZoh) {
-        keel::control::StateSpace res;
-        if (keel::control::d2c_zoh(s.A.as_ref(), s.B.as_ref(), s.C.as_ref(), s.D,
-                                   s.n, Ts, res, mr) != keel::control::ControlStatus::kOk) {
+        const auto res = keel::control::d2c_zoh(
+            keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
+            s.B.as_ref(), s.C.as_ref(), s.D, Ts, mr);
+        if (!res.is_ok()) {
             throw Error("d2c (zoh): matrix logarithm failed (singular or zero pole)",
                         0, 0, "d2c", "", "numkit:d2c:singular");
         }
-        return packResult(res.a.as_ref(), res.b.as_ref(), res.c.as_ref(), res.d,
-                          res.n, 0.0, origKind, mr);
+        return packResult(res->a.as_ref(), res->b.as_ref(), res->c.as_ref(), res->d,
+                          res->n, 0.0, origKind, mr);
     }
 
-    keel::Array<keel::f64> Ac(s.n * s.n, 0.0, mr);
-    keel::Array<keel::f64> Bc(s.n, 0.0, mr);
-    keel::Array<keel::f64> Cc(s.n, 0.0, mr);
-    keel::f64 Dc = s.D;
-    if (keel::control::d2c_tustin(s.A.as_ref(), s.B.as_ref(), s.C.as_ref(), s.D,
-                                  s.n, Ts, Ac.as_mut_ref(), Bc.as_mut_ref(),
-                                  Cc.as_mut_ref(), Dc, mr) !=
-        keel::control::ControlStatus::kOk) {
+    const auto res = keel::control::d2c_tustin(
+        keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
+        s.B.as_ref(), s.C.as_ref(), s.D, Ts, mr);
+    if (!res.is_ok()) {
         throw Error("d2c (tustin): A_d + I is singular",
                     0, 0, "d2c", "", "numkit:d2c:singular");
     }
-    return packResult(Ac.as_ref(), Bc.as_ref(), Cc.as_ref(), Dc, s.n, 0.0, origKind, mr);
+    return packResult(res->a.as_ref(), res->b.as_ref(), res->c.as_ref(), res->d,
+                      res->n, 0.0, origKind, mr);
 }
 
 } // namespace numkit::control

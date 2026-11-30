@@ -113,13 +113,12 @@ keel::Pair<Value, Value>
 cancelTf(const Value &numV, const Value &denV, keel::f64 tol, keel::Allocator *mr) {
     const auto numR = coeffsReal(numV, mr);
     const auto denR = coeffsReal(denV, mr);
-    keel::Array<keel::f64> nn, dd;
-    if (keel::control::minreal_tf(numR.as_ref(), denR.as_ref(), tol, nn, dd, mr) !=
-        keel::control::ControlStatus::kOk) {
+    const auto res = keel::control::minreal_tf(numR.as_ref(), denR.as_ref(), tol, mr);
+    if (!res.is_ok()) {
         throw Error("minreal: denominator is identically zero",
                     0, 0, "minreal", "", "numkit:minreal:den");
     }
-    return {rowOfDoubles(nn.as_ref(), mr), rowOfDoubles(dd.as_ref(), mr)};
+    return {rowOfDoubles(res->num.as_ref(), mr), rowOfDoubles(res->den.as_ref(), mr)};
 }
 
 void minreal_argcheck(const Value &sys) {
@@ -182,8 +181,9 @@ StateSpace tf2ss(const Value &num, const Value &den, keel::Allocator *mr) {
     keel::Array<keel::f64> numV, denV;
     tf2ss_argcheck(num, den, numV, denV, mr);
 
-    keel::control::StateSpace res;
-    (void)keel::control::tf2ss(numV.as_ref(), denV.as_ref(), res, mr);
+    auto res_opt = keel::control::tf2ss(numV.as_ref(), denV.as_ref(), mr);
+    const keel::control::StateSpace res =
+        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::StateSpace(mr);
     return {matrixFromVec(res.n, res.n, res.a.as_ref(), mr),
             matrixFromVec(res.n, 1, res.b.as_ref(), mr),
             matrixFromVec(1, res.n, res.c.as_ref(), mr),
@@ -199,6 +199,19 @@ ss2tf(const Value &A, const Value &B,
     const keel::usize nin = (B.dims().cols() == 0) ? 1 : B.dims().cols();
     const keel::usize inIdx = keel::as<keel::usize>(iu - 1);
 
+    keel::f64 Dscalar = 0.0;
+    if (D.numel() > 0) {
+        const keel::usize Drows = (D.dims().rows() == 0) ? 1 : D.dims().rows();
+        Dscalar = D.elemAsDouble(inIdx * Drows);
+    }
+
+    if (n == 0) {
+        const keel::f64 num1[1] = {Dscalar};
+        const keel::f64 den1[1] = {1.0};
+        return {rowOfDoubles(keel::ArrayRef<keel::f64>(num1, 1), mr),
+                rowOfDoubles(keel::ArrayRef<keel::f64>(den1, 1), mr)};
+    }
+
     keel::Array<keel::f64> Av(n * n, 0.0, mr);
     for (keel::usize i = 0; i < n * n; ++i) Av[i] = A.elemAsDouble(i);
     keel::Array<keel::f64> Bv(n * nin, 0.0, mr);
@@ -208,16 +221,13 @@ ss2tf(const Value &A, const Value &B,
     keel::Array<keel::f64> Cv(n, 0.0, mr);
     for (keel::usize i = 0; i < n; ++i) Cv[i] = C.elemAsDouble(i);
 
-    keel::f64 Dscalar = 0.0;
-    if (D.numel() > 0) {
-        const keel::usize Drows = (D.dims().rows() == 0) ? 1 : D.dims().rows();
-        Dscalar = D.elemAsDouble(inIdx * Drows);
-    }
-
-    keel::Array<keel::f64> numOut, denOut;
-    (void)keel::control::ss2tf(Av.as_ref(), Bv.as_ref(), Cv.as_ref(), Dscalar,
-                               n, nin, inIdx, numOut, denOut, mr);
-    return {rowOfDoubles(numOut.as_ref(), mr), rowOfDoubles(denOut.as_ref(), mr)};
+    auto res_opt = keel::control::ss2tf(
+        keel::MatRef<keel::f64>(Av.as_ref(), n, n),
+        keel::MatRef<keel::f64>(Bv.as_ref(), n, nin),
+        Cv.as_ref(), Dscalar, inIdx, mr);
+    const keel::control::TransferFunction res =
+        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::TransferFunction(mr);
+    return {rowOfDoubles(res.num.as_ref(), mr), rowOfDoubles(res.den.as_ref(), mr)};
 }
 
 Value minreal(const Value &sys, keel::f64 tol, keel::Allocator *mr) {

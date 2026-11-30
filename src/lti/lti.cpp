@@ -365,11 +365,10 @@ void matmul_n(const keel::Array<T> &A, keel::usize aR, keel::usize aC,
 {
     C.assign(aR * bC, T(0));
     if (aR == 0 || bC == 0 || aC == 0) return;
-    keel::linalg::gemm(keel::linalg::MatrixTranspose::NoTrans,
-                       keel::linalg::MatrixTranspose::NoTrans,
-                       aR, bC, aC, T(1),
-                       A.data(), aR, B.data(), bR,
-                       T(0), C.data(), aR);
+    (void)keel::linalg::matmul(
+        keel::MatRef<T>(A.as_ref(), aR, aC),
+        keel::MatRef<T>(B.as_ref(), bR, bC),
+        keel::MutMatRef<T>(C.as_mut_ref(), aR, bC));
 }
 
 keel::Array<keel::f64> readMat(const Value &v) {
@@ -398,7 +397,10 @@ bool inverse_n(const Value &T, keel::Array<keel::f64> &out, keel::usize n, keel:
     out.assign(n * n, 0.0);
     if (n == 0) return true;
     const auto Tm = readMat(T);
-    return keel::linalg::matrix_inv(Tm.data(), n, out.data(), mr);
+    return keel::linalg::inv(
+        keel::MatRef<keel::f64>(Tm.as_ref(), n, n),
+        keel::MutMatRef<keel::f64>(out.as_mut_ref(), n, n),
+        mr).is_ok();
 }
 
 bool inverse_n_cplx(const Value &T, keel::Array<keel::c64> &out, keel::usize n, keel::Allocator *mr) {
@@ -406,7 +408,10 @@ bool inverse_n_cplx(const Value &T, keel::Array<keel::c64> &out, keel::usize n, 
     out.assign(n * n, keel::c64(0.0, 0.0));
     if (n == 0) return true;
     const auto Tm = readCMat(T);
-    return keel::linalg::matrix_inv(Tm.data(), n, out.data(), mr);
+    return keel::linalg::inv(
+        keel::MatRef<keel::c64>(Tm.as_ref(), n, n),
+        keel::MutMatRef<keel::c64>(out.as_mut_ref(), n, n),
+        mr).is_ok();
 }
 
 } // anonymous

@@ -53,9 +53,9 @@ void lyap_argcheck(const Value &A, const Value &Q, const char *name)
                     0, 0, name, "", keel::format("numkit:{}:Q", name));
 }
 
-void checkLyapStatus(keel::control::ControlStatus st, const char *fn)
+void checkLyapStatus(keel::Error err, const char *fn)
 {
-    if (st != keel::control::ControlStatus::kOk)
+    if (!err.is_ok())
         throw Error(keel::format("{}: the Lyapunov equation is singular (check that A is stable / the equation is solvable)", fn),
                     0, 0, fn, "", keel::format("numkit:{}:singular", fn));
 }
@@ -73,14 +73,26 @@ Value lyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
         auto A = readCMat(Av, n, n);
         auto Q = readCMat(Qv, n, n);
         Value out = Value::matrix(n, n, ValueType::COMPLEX, mr);
-        checkLyapStatus(keel::control::lyap_c64(A, Q, n, {out.complexDataMut(), n * n}, mr), "lyap");
+        checkLyapStatus(
+            keel::control::lyap(
+                keel::MatRef<keel::c64>(A.as_ref(), n, n),
+                keel::MatRef<keel::c64>(Q.as_ref(), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), n * n), n, n),
+                mr),
+            "lyap");
         return out;
     }
 
     auto A = readMat(Av, n, n);
     auto Q = readMat(Qv, n, n);
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    checkLyapStatus(keel::control::lyap(A, Q, n, {out.doubleDataMut(), n * n}, mr), "lyap");
+    checkLyapStatus(
+        keel::control::lyap(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            keel::MatRef<keel::f64>(Q.as_ref(), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n * n), n, n),
+            mr),
+        "lyap");
     return out;
 }
 
@@ -95,14 +107,26 @@ Value dlyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
         auto A = readCMat(Av, n, n);
         auto Q = readCMat(Qv, n, n);
         Value out = Value::matrix(n, n, ValueType::COMPLEX, mr);
-        checkLyapStatus(keel::control::dlyap_c64(A, Q, n, {out.complexDataMut(), n * n}, mr), "dlyap");
+        checkLyapStatus(
+            keel::control::dlyap(
+                keel::MatRef<keel::c64>(A.as_ref(), n, n),
+                keel::MatRef<keel::c64>(Q.as_ref(), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), n * n), n, n),
+                mr),
+            "dlyap");
         return out;
     }
 
     auto A = readMat(Av, n, n);
     auto Q = readMat(Qv, n, n);
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    checkLyapStatus(keel::control::dlyap(A, Q, n, {out.doubleDataMut(), n * n}, mr), "dlyap");
+    checkLyapStatus(
+        keel::control::dlyap(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            keel::MatRef<keel::f64>(Q.as_ref(), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n * n), n, n),
+            mr),
+        "dlyap");
     return out;
 }
 

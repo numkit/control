@@ -93,9 +93,8 @@ Vec readTimeArg(const Value &sys, const Value &tArg, keel::Allocator *mr) {
     if (tArg.numel() == 0 || tArg.numel() == 1) {
         const auto ps = polesAsComplex(sys, mr);
         const keel::f64 tOverride = (tArg.numel() == 1) ? tArg.toScalar() : 0.0;
-        Vec t(mr);
-        (void)keel::control::pick_time_grid(ps.as_ref(), tOverride, t, mr);
-        return t;
+        auto t_res = keel::control::pick_time_grid(ps.as_ref(), tOverride, mr);
+        return t_res.is_ok() ? keel::move(*t_res) : Vec(mr);
     }
     Vec t(tArg.numel(), 0.0, mr);
     for (keel::usize i = 0; i < tArg.numel(); ++i) t[i] = tArg.elemAsDouble(i);
@@ -119,13 +118,17 @@ Vec runSimSiso(const SS &sys, const Vec &t, const Vec &u, const Vec &x0,
                Vec *xTraj, keel::Allocator *mr) {
     const keel::usize N = t.size();
     Vec y(N, 0.0, mr);
-    keel::MutArrayRef<keel::f64> trajRef{};
+    keel::MutMatRef<keel::f64> trajRef{};
     if (xTraj) {
         *xTraj = Vec(N * sys.n, 0.0, mr);
-        trajRef = xTraj->as_mut_ref();
+        if (N > 0 && sys.n > 0) {
+            trajRef = keel::MutMatRef<keel::f64>(xTraj->as_mut_ref(), N, sys.n);
+        }
     }
-    (void)keel::control::simulate_siso(sys.A.as_ref(), sys.B.as_ref(), sys.C.as_ref(), sys.D,
-                                       sys.n, sys.Ts, t.as_ref(), u.as_ref(), x0.as_ref(),
+    const keel::MatRef<keel::f64> aRef =
+        (sys.n > 0) ? keel::MatRef<keel::f64>(sys.A.as_ref(), sys.n, sys.n) : keel::MatRef<keel::f64>{};
+    (void)keel::control::simulate_siso(aRef, sys.B.as_ref(), sys.C.as_ref(), sys.D,
+                                       sys.Ts, t.as_ref(), u.as_ref(), x0.as_ref(),
                                        y.as_mut_ref(), trajRef, mr);
     return y;
 }
@@ -239,17 +242,46 @@ Value lsim(const Value &sys, const Value &uIn, const Value &tIn,
             }
 
             Value yOut = Value::matrix(N, ny, ValueType::DOUBLE, mr);
-            keel::MutArrayRef<keel::f64> xRef{};
+            keel::MutMatRef<keel::f64> xRef{};
             if (xOut) {
                 *xOut = Value::matrix(N, n, ValueType::DOUBLE, mr);
-                xRef = keel::MutArrayRef<keel::f64>(xOut->doubleDataMut(), N * n);
+                if (N > 0 && n > 0) {
+                    xRef = keel::MutMatRef<keel::f64>(
+                        keel::MutArrayRef<keel::f64>(xOut->doubleDataMut(), N * n), N, n);
+                }
+            }
+            if (ny == 0) return yOut;
+            if (n == 0) {
+                keel::f64 *yd = yOut.doubleDataMut();
+                for (keel::usize p = 0; p < ny; ++p) {
+                    for (keel::usize k = 0; k < N; ++k) {
+                        keel::f64 acc = 0.0;
+                        for (keel::usize j = 0; j < nu; ++j) {
+                            const keel::f64 dij =
+                                (D.size() == ny * nu) ? D[j * ny + p]
+                                : ((D.size() == 1) ? D[0] : 0.0);
+                            acc += dij * uCol[j * N + k];
+                        }
+                        yd[p * N + k] = acc;
+                    }
+                }
+                return yOut;
+            }
+            if (D.size() != ny * nu) {
+                const keel::f64 dFill = (D.size() == 1) ? D[0] : 0.0;
+                D = Vec(ny * nu, dFill, mr);
             }
             const keel::f64 Ts = sd.field("Ts").toScalar();
-            (void)keel::control::simulate_mimo(A.as_ref(), B.as_ref(), C.as_ref(), D.as_ref(),
-                                               n, nu, ny, Ts, t.as_ref(), uCol.as_ref(),
-                                               x0.as_ref(),
-                                               keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), N * ny),
-                                               xRef, mr);
+            (void)keel::control::simulate_mimo(
+                keel::MatRef<keel::f64>(A.as_ref(), n, n),
+                (nu > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
+                keel::MatRef<keel::f64>(C.as_ref(), ny, n),
+                (nu > 0) ? keel::MatRef<keel::f64>(D.as_ref(), ny, nu) : keel::MatRef<keel::f64>{},
+                Ts, t.as_ref(),
+                (nu > 0) ? keel::MatRef<keel::f64>(uCol.as_ref(), N, nu) : keel::MatRef<keel::f64>{},
+                x0.as_ref(),
+                keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), N * ny), N, ny),
+                xRef, mr);
             return yOut;
         }
     }

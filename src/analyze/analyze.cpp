@@ -100,8 +100,8 @@ MarginResult margin(const Value &sys, keel::Allocator *mr) {
     const auto mag = readCol(bodeOut.mag, mr);
     const auto phase = readCol(bodeOut.phase, mr);
 
-    keel::control::MarginResult res;
-    (void)keel::control::margin_from_bode(w.as_ref(), mag.as_ref(), phase.as_ref(), res, mr);
+    const auto res_opt = keel::control::margin_from_bode(w.as_ref(), mag.as_ref(), phase.as_ref(), mr);
+    const keel::control::MarginResult res = res_opt.is_ok() ? *res_opt : keel::control::MarginResult{};
 
     return {Value::scalar(res.gm,  mr),
             Value::scalar(res.pm,  mr),
@@ -113,8 +113,9 @@ Value allmargin(const Value &sys, keel::Allocator *mr) {
     allmargin_argcheck(sys);
     auto [num, den] = openLoopNumDen(sys, mr);
 
-    keel::control::AllMarginResult res;
-    (void)keel::control::allmargin_tf(num.as_ref(), den.as_ref(), res, mr);
+    auto res_opt = keel::control::allmargin_tf(num.as_ref(), den.as_ref(), mr);
+    const keel::control::AllMarginResult res =
+        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::AllMarginResult(mr);
 
     Value s = Value::structure(mr);
     s.field("GainMargin")  = rowFrom(res.gain_margin.as_ref(),  mr);
@@ -141,10 +142,11 @@ Value stepinfo(const Value &sys, keel::Allocator *mr) {
     t = readCol(t1, mr);
     const auto y = readCol(y1, mr);
 
-    keel::control::StepInfo info;
-    if (keel::control::step_info(t.as_ref(), y.as_ref(), info) != keel::control::ControlStatus::kOk) {
+    const auto info_res = keel::control::step_info(t.as_ref(), y.as_ref());
+    if (!info_res.is_ok()) {
         return Value::structure(mr);
     }
+    const keel::control::StepInfo &info = *info_res;
 
     Value s = Value::structure(mr);
     s.field("RiseTime")      = Value::scalar(info.rise_time, mr);

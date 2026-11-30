@@ -6,6 +6,7 @@
 #include <keel/algo.h>
 #include <keel/control.h>
 #include <keel/format.h>
+#include <keel/linalg.h>
 #include <keel/memory.h>
 #include <numkit/control/riccati/riccati.hpp>
 #include <numkit/control/internal/numerics.hpp>
@@ -49,7 +50,12 @@ keel::f64 frobNorm(const Mat &M) noexcept {
 Value closedLoopEig(const Mat &A, const Mat &B, const keel::f64 *G,
                     keel::usize n, keel::usize m, keel::Allocator *mr) {
     Mat BG(n * n, 0.0);
-    (void)keel::control::matmul(B, n, m, {G, m * n}, n, BG);
+    if (n > 0 && m > 0) {
+        (void)keel::linalg::matmul(
+            keel::MatRef<keel::f64>(B.as_ref(), n, m),
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(G, m * n), m, n),
+            keel::MutMatRef<keel::f64>(BG.as_mut_ref(), n, n));
+    }
     Mat Acl(n * n, 0.0);
     for (keel::usize i = 0; i < n * n; ++i) Acl[i] = A[i] - BG[i];
     auto cp = charPoly(Acl, n);
@@ -128,9 +134,12 @@ RiccatiResult care(const Value &Av, const Value &Bv, const Value &Qv,
         for (keel::usize j = 0; j < m; ++j)
             for (keel::usize i = 0; i < n; ++i)
                 bt[i * m + j] = B[j * n + i];
-        if (keel::control::solve_in_place(rLu, bt, m, n) == keel::control::ControlStatus::kOk) {
+        if (internal::solveInPlace(rLu, bt, m, n)) {
             Mat gbr(n * n, 0.0);
-            (void)keel::control::matmul(B, n, m, bt, n, gbr);
+            (void)keel::linalg::matmul(
+                keel::MatRef<keel::f64>(B.as_ref(), n, m),
+                keel::MatRef<keel::f64>(bt.as_ref(), m, n),
+                keel::MutMatRef<keel::f64>(gbr.as_mut_ref(), n, n));
             const keel::f64 gNorm = frobNorm(gbr);
             if (keel::is_finite(qNorm) && keel::is_finite(gNorm) && qNorm > 0.0 && gNorm > 0.0) {
                 const keel::f64 candidate = keel::sqrt(qNorm / gNorm);
@@ -142,6 +151,8 @@ RiccatiResult care(const Value &Av, const Value &Bv, const Value &Qv,
                     scaled = true;
                 }
             }
+        } else {
+            throw Error("care: R must be nonsingular", 0, 0, "care", "", "numkit:care:Rsingular");
         }
     }
 
@@ -149,18 +160,22 @@ RiccatiResult care(const Value &Av, const Value &Bv, const Value &Qv,
     out.X = Value::matrix(n, n, ValueType::DOUBLE, mr);
     out.G = Value::matrix(m, n, ValueType::DOUBLE, mr);
 
-    const auto st = keel::control::care(A, B, Q, R, n, m,
-                                        {out.X.doubleDataMut(), n * n},
-                                        {out.G.doubleDataMut(), m * n}, mr);
-    using S = keel::control::ControlStatus;
-    if (st == S::kSingularR)
-        throw Error("care: R must be nonsingular", 0, 0, "care", "", "numkit:care:Rsingular");
-    if (st == S::kSignFailed)
-        throw Error("care: Hamiltonian sign iteration failed (singular embedding)",
-                    0, 0, "care", "", "numkit:care:sign");
-    if (st != S::kOk)
-        throw Error("care: stable-subspace solve is singular",
-                    0, 0, "care", "", "numkit:care:subspace");
+    if (n > 0 && m > 0) {
+        const auto st = keel::control::care(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            keel::MatRef<keel::f64>(B.as_ref(), n, m),
+            keel::MatRef<keel::f64>(Q.as_ref(), n, n),
+            keel::MatRef<keel::f64>(R.as_ref(), m, m),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.X.doubleDataMut(), n * n), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.G.doubleDataMut(), m * n), m, n),
+            mr);
+        if (st.code == keel::ErrorCode::NotConverged)
+            throw Error("care: Hamiltonian sign iteration failed (singular embedding)",
+                        0, 0, "care", "", "numkit:care:sign");
+        if (!st.is_ok())
+            throw Error("care: stable-subspace solve is singular",
+                        0, 0, "care", "", "numkit:care:subspace");
+    }
 
     if (scaled) {
         keel::f64 *xd = out.X.doubleDataMut();
@@ -186,28 +201,30 @@ RiccatiResult dare(const Value &Av, const Value &Bv, const Value &Qv,
     out.X = Value::matrix(n, n, ValueType::DOUBLE, mr);
     out.G = Value::matrix(m, n, ValueType::DOUBLE, mr);
 
-    const auto st = keel::control::dare(A, B, Q, R, n, m,
-                                        {out.X.doubleDataMut(), n * n},
-                                        {out.G.doubleDataMut(), m * n}, mr);
-    using S = keel::control::ControlStatus;
-    if (st == S::kSingularR)
-        throw Error("dare: R must be nonsingular", 0, 0, "dare", "", "numkit:dare:Rsingular");
-    if (st == S::kSingularA)
-        throw Error("dare: A must be nonsingular for the symplectic form "
-                    "(singular-A path needs a QZ solver, not yet implemented)",
-                    0, 0, "dare", "", "numkit:dare:Asingular");
-    if (st == S::kSingularCayley)
-        throw Error("dare: Cayley transform singular (Sp has an eigenvalue at −1)",
-                    0, 0, "dare", "", "numkit:dare:cayley");
-    if (st == S::kSignFailed)
-        throw Error("dare: symplectic sign iteration failed (singular embedding)",
-                    0, 0, "dare", "", "numkit:dare:sign");
-    if (st == S::kSingularGain)
-        throw Error("dare: gain solve singular (R + BᵀXB not invertible)",
-                    0, 0, "dare", "", "numkit:dare:gain");
-    if (st != S::kOk)
-        throw Error("dare: stable-subspace solve is singular",
-                    0, 0, "dare", "", "numkit:dare:subspace");
+    if (n > 0 && m > 0) {
+        const auto st = keel::control::dare(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            keel::MatRef<keel::f64>(B.as_ref(), n, m),
+            keel::MatRef<keel::f64>(Q.as_ref(), n, n),
+            keel::MatRef<keel::f64>(R.as_ref(), m, m),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.X.doubleDataMut(), n * n), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.G.doubleDataMut(), m * n), m, n),
+            mr);
+        if (!st.is_ok()) {
+            Mat rLu = R.clone();
+            keel::Array<keel::i32> piv(m, 0, mr);
+            if (!keel::linalg::lu_factor(keel::MutMatRef<keel::f64>(rLu.as_mut_ref(), m, m),
+                                         piv.as_mut_ref()).is_ok()) {
+                throw Error("dare: R must be nonsingular", 0, 0, "dare", "", "numkit:dare:Rsingular");
+            }
+            if (st.code == keel::ErrorCode::NotConverged) {
+                throw Error("dare: symplectic sign iteration failed (singular embedding)",
+                            0, 0, "dare", "", "numkit:dare:sign");
+            }
+            throw Error("dare: stable-subspace solve is singular",
+                        0, 0, "dare", "", "numkit:dare:subspace");
+        }
+    }
 
     out.L = closedLoopEig(A, B, out.G.doubleData(), n, m, mr);
     return out;

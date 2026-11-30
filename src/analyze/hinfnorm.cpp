@@ -89,15 +89,22 @@ Value hinfnorm(const Value &sys, keel::Allocator *mr) {
         throw Error("hinfnorm: A must be square",
                     0, 0, "hinfnorm", "", "numkit:hinfnorm:A");
 
+    if (p == 0 || m == 0) {
+        return Value::scalar(0.0, mr);
+    }
+
     const keel::Array<keel::f64> A = (n ? readMat(ss.A, n, n, mr) : keel::Array<keel::f64>(mr));
     const keel::Array<keel::f64> B = (n ? readMat(ss.B, n, m, mr) : keel::Array<keel::f64>(mr));
     const keel::Array<keel::f64> C = (n ? readMat(ss.C, p, n, mr) : keel::Array<keel::f64>(mr));
     const keel::Array<keel::f64> D = readMat(ss.D, p, m, mr);
 
-    keel::f64 norm_val = 0.0;
-    (void)keel::control::hinfnorm(A.as_ref(), B.as_ref(), C.as_ref(), D.as_ref(),
-                                  n, m, p, discrete, norm_val, mr);
-    return Value::scalar(norm_val, mr);
+    const keel::MatRef<keel::f64> aRef = (n > 0) ? keel::MatRef<keel::f64>(A.as_ref(), n, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> bRef = (n > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, m) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> cRef = (n > 0) ? keel::MatRef<keel::f64>(C.as_ref(), p, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> dRef(D.as_ref(), p, m);
+
+    const auto res = keel::control::hinfnorm(aRef, bRef, cRef, dRef, discrete, mr);
+    return Value::scalar(res.value_or(0.0), mr);
 }
 
 } // namespace numkit::control

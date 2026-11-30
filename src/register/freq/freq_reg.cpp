@@ -73,8 +73,8 @@ void bode_reg(keel::ArrayRef<Value> a, keel::usize, keel::MutArrayRef<Value> o, 
         const keel::usize N = b.mag.numel();
         Value m3 = Value::matrix3d(1, 1, N, ValueType::DOUBLE, mr);
         Value p3 = Value::matrix3d(1, 1, N, ValueType::DOUBLE, mr);
-        keel::copy_n(m3.doubleDataMut(), b.mag.doubleData(), N);
-        keel::copy_n(p3.doubleDataMut(), b.phase.doubleData(), N);
+        keel::copy_n(b.mag.doubleData(), N, m3.doubleDataMut());
+        keel::copy_n(b.phase.doubleData(), N, p3.doubleDataMut());
         b.mag = keel::move(m3);
         b.phase = keel::move(p3);
     }

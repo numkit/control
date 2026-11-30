@@ -103,12 +103,21 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
         throw Error("acker: poly(p) returned unexpected length",
                     0, 0, "acker", "", "numkit:acker:poly");
 
+    if (n == 0) {
+        return Value::matrix(
+            1, 0, wantComplex ? ValueType::COMPLEX : (wantSingle ? ValueType::SINGLE : ValueType::DOUBLE), mr);
+    }
+
     if (wantComplex) {
         auto A = readCMat(Av, n, n);
         auto B = readCMat(Bv, n, 1);
         Value out = Value::matrix(1, n, ValueType::COMPLEX, mr);
-        if (keel::control::acker_from_poly_c64(A, B, c, n, {out.complexDataMut(), n}, mr) !=
-            keel::control::ControlStatus::kOk)
+        if (!keel::control::acker_from_poly(
+                keel::MatRef<keel::c64>(A.as_ref(), n, n),
+                B.as_ref(),
+                c.as_ref(),
+                keel::MutArrayRef<keel::c64>(out.complexDataMut(), n),
+                mr).is_ok())
             throw Error("acker: controllability matrix is singular "
                         "(system is uncontrollable)",
                         0, 0, "acker", "", "numkit:acker:singular");
@@ -118,7 +127,12 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
     auto A = readMat(Av, n, n);
     auto B = readMat(Bv, n, 1);
     Vec K(n, 0.0);
-    if (keel::control::acker_from_poly(A, B, c, n, K, mr) != keel::control::ControlStatus::kOk)
+    if (!keel::control::acker_from_poly(
+            keel::MatRef<keel::f64>(A.as_ref(), n, n),
+            B.as_ref(),
+            c.as_ref(),
+            K.as_mut_ref(),
+            mr).is_ok())
         throw Error("acker: controllability matrix is singular "
                     "(system is uncontrollable)",
                     0, 0, "acker", "", "numkit:acker:singular");

@@ -129,7 +129,7 @@ if(NOT TARGET keel::control)
     FetchContent_Declare(
         keel_control
         GIT_REPOSITORY https://github.com/keelcpp/control.git
-        GIT_TAG        cbd57b7e4ab1f82ab52a49c437e031de5d447969
+        GIT_TAG        aec93c41911bc60a8453e06c22e50f8b4751a0d0
     )
     FetchContent_MakeAvailable(keel_control)
 endif()

@@ -105,7 +105,8 @@ void freq_sys_argcheck(const Value &sys) {
 Value evalfr(const Value &sys, keel::f64 f, keel::Allocator *mr) {
     freq_sys_argcheck(sys);
     const auto nd = toNumDen(sys, mr);
-    const keel::c64 h = keel::control::evalfr_tf(nd.num.as_ref(), nd.den.as_ref(), f, sampleTime(sys));
+    const auto h_res = keel::control::evalfr_tf(nd.num.as_ref(), nd.den.as_ref(), f, sampleTime(sys));
+    const keel::c64 h = h_res.value_or(keel::c64(keel::Limits<keel::f64>::quiet_nan(), 0.0));
     Value out = Value::matrix(1, 1, ValueType::COMPLEX, mr);
     out.complexDataMut()[0] = h;
     return out;
@@ -175,8 +176,10 @@ rlocus(const Value &sys, const Value &kArg, keel::Allocator *mr) {
     const keel::usize K = ks.size();
     Value R = Value::matrix(K, n, ValueType::COMPLEX, mr);
     if (n > 0 && K > 0) {
-        (void)keel::control::rlocus_tf(nd.num.as_ref(), nd.den.as_ref(), ks.as_ref(), n,
-                                       keel::MutArrayRef<keel::c64>(R.complexDataMut(), K * n), mr);
+        (void)keel::control::rlocus_tf(
+            nd.num.as_ref(), nd.den.as_ref(), ks.as_ref(),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(R.complexDataMut(), K * n), K, n),
+            mr);
     }
     return {keel::move(R), colDouble(ks.as_ref(), mr)};
 }
