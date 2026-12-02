@@ -1,12 +1,12 @@
 // toolboxes/control/src/response/response.cpp
 //
 // step / impulse / lsim / initial time-domain responses delegating numerical
-// simulation and grid selection to keel::control.
+// simulation and grid selection to stem::control.
 
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/complex.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/memory.h>
@@ -93,7 +93,7 @@ Vec readTimeArg(const Value &sys, const Value &tArg, keel::Allocator *mr) {
     if (tArg.numel() == 0 || tArg.numel() == 1) {
         const auto ps = polesAsComplex(sys, mr);
         const keel::f64 tOverride = (tArg.numel() == 1) ? tArg.toScalar() : 0.0;
-        auto t_res = keel::control::pick_time_grid(ps.as_ref(), tOverride, mr);
+        auto t_res = stem::control::pick_time_grid(ps.as_ref(), tOverride, mr);
         return t_res.is_ok() ? keel::move(*t_res) : Vec(mr);
     }
     Vec t(tArg.numel(), 0.0, mr);
@@ -127,7 +127,7 @@ Vec runSimSiso(const SS &sys, const Vec &t, const Vec &u, const Vec &x0,
     }
     const keel::MatRef<keel::f64> aRef =
         (sys.n > 0) ? keel::MatRef<keel::f64>(sys.A.as_ref(), sys.n, sys.n) : keel::MatRef<keel::f64>{};
-    (void)keel::control::simulate_siso(aRef, sys.B.as_ref(), sys.C.as_ref(), sys.D,
+    (void)stem::control::simulate_siso(aRef, sys.B.as_ref(), sys.C.as_ref(), sys.D,
                                        sys.Ts, t.as_ref(), u.as_ref(), x0.as_ref(),
                                        y.as_mut_ref(), trajRef, mr);
     return y;
@@ -272,7 +272,7 @@ Value lsim(const Value &sys, const Value &uIn, const Value &tIn,
                 D = Vec(ny * nu, dFill, mr);
             }
             const keel::f64 Ts = sd.field("Ts").toScalar();
-            (void)keel::control::simulate_mimo(
+            (void)stem::control::simulate_mimo(
                 keel::MatRef<keel::f64>(A.as_ref(), n, n),
                 (nu > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
                 keel::MatRef<keel::f64>(C.as_ref(), ny, n),

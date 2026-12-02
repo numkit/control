@@ -1,12 +1,12 @@
 // toolboxes/control/src/conversion/conversion.cpp
 //
 // Inter-form conversions tf <-> zpk <-> ss and minreal delegating numerical
-// kernels to keel::control (tf2ss, ss2tf, minreal_tf).
+// kernels to stem::control (tf2ss, ss2tf, minreal_tf).
 
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/complex.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <numkit/control/conversion/conversion.hpp>
@@ -113,7 +113,7 @@ keel::Pair<Value, Value>
 cancelTf(const Value &numV, const Value &denV, keel::f64 tol, keel::Allocator *mr) {
     const auto numR = coeffsReal(numV, mr);
     const auto denR = coeffsReal(denV, mr);
-    const auto res = keel::control::minreal_tf(numR.as_ref(), denR.as_ref(), tol, mr);
+    const auto res = stem::control::minreal_tf(numR.as_ref(), denR.as_ref(), tol, mr);
     if (!res.is_ok()) {
         throw Error("minreal: denominator is identically zero",
                     0, 0, "minreal", "", "numkit:minreal:den");
@@ -181,9 +181,9 @@ StateSpace tf2ss(const Value &num, const Value &den, keel::Allocator *mr) {
     keel::Array<keel::f64> numV, denV;
     tf2ss_argcheck(num, den, numV, denV, mr);
 
-    auto res_opt = keel::control::tf2ss(numV.as_ref(), denV.as_ref(), mr);
-    const keel::control::StateSpace res =
-        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::StateSpace(mr);
+    auto res_opt = stem::control::tf2ss(numV.as_ref(), denV.as_ref(), mr);
+    const stem::control::StateSpace res =
+        res_opt.is_ok() ? keel::move(*res_opt) : stem::control::StateSpace(mr);
     return {matrixFromVec(res.n, res.n, res.a.as_ref(), mr),
             matrixFromVec(res.n, 1, res.b.as_ref(), mr),
             matrixFromVec(1, res.n, res.c.as_ref(), mr),
@@ -221,12 +221,12 @@ ss2tf(const Value &A, const Value &B,
     keel::Array<keel::f64> Cv(n, 0.0, mr);
     for (keel::usize i = 0; i < n; ++i) Cv[i] = C.elemAsDouble(i);
 
-    auto res_opt = keel::control::ss2tf(
+    auto res_opt = stem::control::ss2tf(
         keel::MatRef<keel::f64>(Av.as_ref(), n, n),
         keel::MatRef<keel::f64>(Bv.as_ref(), n, nin),
         Cv.as_ref(), Dscalar, inIdx, mr);
-    const keel::control::TransferFunction res =
-        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::TransferFunction(mr);
+    const stem::control::TransferFunction res =
+        res_opt.is_ok() ? keel::move(*res_opt) : stem::control::TransferFunction(mr);
     return {rowOfDoubles(res.num.as_ref(), mr), rowOfDoubles(res.den.as_ref(), mr)};
 }
 

@@ -1,10 +1,10 @@
 // toolboxes/control/src/analyze/hinfnorm.cpp
 //
-// H-infinity norm wrapper delegating to keel::control::hinfnorm.
+// H-infinity norm wrapper delegating to stem::control::hinfnorm.
 
 #include <keel/array.h>
 #include <keel/complex.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/math.h>
@@ -103,7 +103,7 @@ Value hinfnorm(const Value &sys, keel::Allocator *mr) {
     const keel::MatRef<keel::f64> cRef = (n > 0) ? keel::MatRef<keel::f64>(C.as_ref(), p, n) : keel::MatRef<keel::f64>{};
     const keel::MatRef<keel::f64> dRef(D.as_ref(), p, m);
 
-    const auto res = keel::control::hinfnorm(aRef, bRef, cRef, dRef, discrete, mr);
+    const auto res = stem::control::hinfnorm(aRef, bRef, cRef, dRef, discrete, mr);
     return Value::scalar(res.value_or(0.0), mr);
 }
 

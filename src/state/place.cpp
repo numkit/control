@@ -1,10 +1,10 @@
 // toolboxes/control/src/state/place.cpp
 //
-// Ackermann pole placement for SISO systems, delegated to keel::control.
+// Ackermann pole placement for SISO systems, delegated to stem::control.
 
 #include <keel/array.h>
 #include <keel/algo.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
@@ -112,7 +112,7 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
         auto A = readCMat(Av, n, n);
         auto B = readCMat(Bv, n, 1);
         Value out = Value::matrix(1, n, ValueType::COMPLEX, mr);
-        if (!keel::control::acker_from_poly(
+        if (!stem::control::acker_from_poly(
                 keel::MatRef<keel::c64>(A.as_ref(), n, n),
                 B.as_ref(),
                 c.as_ref(),
@@ -127,7 +127,7 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
     auto A = readMat(Av, n, n);
     auto B = readMat(Bv, n, 1);
     Vec K(n, 0.0);
-    if (!keel::control::acker_from_poly(
+    if (!stem::control::acker_from_poly(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),
             B.as_ref(),
             c.as_ref(),

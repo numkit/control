@@ -1,9 +1,9 @@
 // toolboxes/control/src/analyze/analyze.cpp
 //
-// dcgain, margin, allmargin, and stepinfo delegating numerical kernels to keel::control.
+// dcgain, margin, allmargin, and stepinfo delegating numerical kernels to stem::control.
 
 #include <keel/array.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/memory.h>
@@ -100,8 +100,8 @@ MarginResult margin(const Value &sys, keel::Allocator *mr) {
     const auto mag = readCol(bodeOut.mag, mr);
     const auto phase = readCol(bodeOut.phase, mr);
 
-    const auto res_opt = keel::control::margin_from_bode(w.as_ref(), mag.as_ref(), phase.as_ref(), mr);
-    const keel::control::MarginResult res = res_opt.is_ok() ? *res_opt : keel::control::MarginResult{};
+    const auto res_opt = stem::control::margin_from_bode(w.as_ref(), mag.as_ref(), phase.as_ref(), mr);
+    const stem::control::MarginResult res = res_opt.is_ok() ? *res_opt : stem::control::MarginResult{};
 
     return {Value::scalar(res.gm,  mr),
             Value::scalar(res.pm,  mr),
@@ -113,9 +113,9 @@ Value allmargin(const Value &sys, keel::Allocator *mr) {
     allmargin_argcheck(sys);
     auto [num, den] = openLoopNumDen(sys, mr);
 
-    auto res_opt = keel::control::allmargin_tf(num.as_ref(), den.as_ref(), mr);
-    const keel::control::AllMarginResult res =
-        res_opt.is_ok() ? keel::move(*res_opt) : keel::control::AllMarginResult(mr);
+    auto res_opt = stem::control::allmargin_tf(num.as_ref(), den.as_ref(), mr);
+    const stem::control::AllMarginResult res =
+        res_opt.is_ok() ? keel::move(*res_opt) : stem::control::AllMarginResult(mr);
 
     Value s = Value::structure(mr);
     s.field("GainMargin")  = rowFrom(res.gain_margin.as_ref(),  mr);
@@ -142,11 +142,11 @@ Value stepinfo(const Value &sys, keel::Allocator *mr) {
     t = readCol(t1, mr);
     const auto y = readCol(y1, mr);
 
-    const auto info_res = keel::control::step_info(t.as_ref(), y.as_ref());
+    const auto info_res = stem::control::step_info(t.as_ref(), y.as_ref());
     if (!info_res.is_ok()) {
         return Value::structure(mr);
     }
-    const keel::control::StepInfo &info = *info_res;
+    const stem::control::StepInfo &info = *info_res;
 
     Value s = Value::structure(mr);
     s.field("RiseTime")      = Value::scalar(info.rise_time, mr);

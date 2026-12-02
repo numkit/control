@@ -1,10 +1,10 @@
 // toolboxes/control/src/discretize/discretize.cpp
 //
-// c2d / d2c sample-time conversions delegating numerical kernels to keel::control.
+// c2d / d2c sample-time conversions delegating numerical kernels to stem::control.
 
 #include <keel/array.h>
 #include <keel/algo.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <keel/string.h>
@@ -180,7 +180,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
 
         if (method.empty() || method == "zoh") {
             if (n > 0 && nu > 0) {
-                (void)keel::control::c2d_zoh(
+                (void)stem::control::c2d_zoh(
                     keel::MatRef<keel::f64>(A.as_ref(), n, n),
                     keel::MatRef<keel::f64>(B.as_ref(), n, nu),
                     Ts,
@@ -190,7 +190,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
             } else if (n > 0) {
                 keel::Array<keel::f64> Bzero(n, 0.0, mr);
                 keel::Array<keel::f64> Bdzero(n, 0.0, mr);
-                (void)keel::control::c2d_zoh(
+                (void)stem::control::c2d_zoh(
                     keel::MatRef<keel::f64>(A.as_ref(), n, n),
                     keel::MatRef<keel::f64>(Bzero.as_ref(), n, 1),
                     Ts,
@@ -206,7 +206,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
             if (n == 0) {
                 Dd = D.clone();
             } else {
-                (void)keel::control::c2d_foh(
+                (void)stem::control::c2d_foh(
                     keel::MatRef<keel::f64>(A.as_ref(), n, n),
                     (nu > 0) ? keel::MatRef<keel::f64>(B.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
                     (ny > 0) ? keel::MatRef<keel::f64>(C.as_ref(), ny, n) : keel::MatRef<keel::f64>{},
@@ -245,7 +245,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
 
     if (method.empty() || method == "zoh") {
         if (s.n > 0) {
-            (void)keel::control::c2d_zoh(
+            (void)stem::control::c2d_zoh(
                 keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
                 keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
                 Ts,
@@ -256,7 +256,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
         Cd = s.C.clone();
     } else if (method == "tustin" || method == "tutsin" || method == "bilinear") {
         if (s.n > 0) {
-            if (!keel::control::c2d_tustin(
+            if (!stem::control::c2d_tustin(
                     keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
                     keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
                     keel::MatRef<keel::f64>(s.C.as_ref(), 1, s.n),
@@ -274,7 +274,7 @@ Value c2d(const Value &sys, keel::f64 Ts, keel::StringRef method, keel::Allocato
         }
     } else if (method == "foh") {
         if (s.n > 0) {
-            (void)keel::control::c2d_foh(
+            (void)stem::control::c2d_foh(
                 keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
                 keel::MatRef<keel::f64>(s.B.as_ref(), s.n, 1),
                 keel::MatRef<keel::f64>(s.C.as_ref(), 1, s.n),
@@ -311,7 +311,7 @@ Value d2c(const Value &sys, keel::StringRef method, keel::Allocator *mr) {
     }
 
     if (isZoh) {
-        const auto res = keel::control::d2c_zoh(
+        const auto res = stem::control::d2c_zoh(
             keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
             s.B.as_ref(), s.C.as_ref(), s.D, Ts, mr);
         if (!res.is_ok()) {
@@ -322,7 +322,7 @@ Value d2c(const Value &sys, keel::StringRef method, keel::Allocator *mr) {
                           res->n, 0.0, origKind, mr);
     }
 
-    const auto res = keel::control::d2c_tustin(
+    const auto res = stem::control::d2c_tustin(
         keel::MatRef<keel::f64>(s.A.as_ref(), s.n, s.n),
         s.B.as_ref(), s.C.as_ref(), s.D, Ts, mr);
     if (!res.is_ok()) {

@@ -1,9 +1,9 @@
 // toolboxes/control/src/lyapunov/lyapunov.cpp
 //
-// Continuous and discrete Lyapunov solvers, delegated to keel::control.
+// Continuous and discrete Lyapunov solvers, delegated to stem::control.
 
 #include <keel/core.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
@@ -74,7 +74,7 @@ Value lyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
         auto Q = readCMat(Qv, n, n);
         Value out = Value::matrix(n, n, ValueType::COMPLEX, mr);
         checkLyapStatus(
-            keel::control::lyap(
+            stem::control::lyap(
                 keel::MatRef<keel::c64>(A.as_ref(), n, n),
                 keel::MatRef<keel::c64>(Q.as_ref(), n, n),
                 keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), n * n), n, n),
@@ -87,7 +87,7 @@ Value lyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
     auto Q = readMat(Qv, n, n);
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
     checkLyapStatus(
-        keel::control::lyap(
+        stem::control::lyap(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),
             keel::MatRef<keel::f64>(Q.as_ref(), n, n),
             keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n * n), n, n),
@@ -108,7 +108,7 @@ Value dlyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
         auto Q = readCMat(Qv, n, n);
         Value out = Value::matrix(n, n, ValueType::COMPLEX, mr);
         checkLyapStatus(
-            keel::control::dlyap(
+            stem::control::dlyap(
                 keel::MatRef<keel::c64>(A.as_ref(), n, n),
                 keel::MatRef<keel::c64>(Q.as_ref(), n, n),
                 keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), n * n), n, n),
@@ -121,7 +121,7 @@ Value dlyap(const Value &Av, const Value &Qv, keel::Allocator *mr)
     auto Q = readMat(Qv, n, n);
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
     checkLyapStatus(
-        keel::control::dlyap(
+        stem::control::dlyap(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),
             keel::MatRef<keel::f64>(Q.as_ref(), n, n),
             keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n * n), n, n),

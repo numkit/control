@@ -1,12 +1,12 @@
 // toolboxes/control/src/freq/freq.cpp
 //
 // Frequency-domain responses (evalfr, freqresp, bode, nyquist, rlocus)
-// delegating numerical kernels to keel::control.
+// delegating numerical kernels to stem::control.
 
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/complex.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/math.h>
 #include <keel/memory.h>
@@ -73,7 +73,7 @@ keel::Array<keel::f64> readW(const Value &sys, const Value &wArg, keel::Allocato
         const auto p = toComplexVec(pole(sys, mr), mr);
         const auto z = toComplexVec(zero(sys, mr), mr);
         keel::Array<keel::f64> w(200, 0.0, mr);
-        (void)keel::control::pick_freq_grid(p.as_ref(), z.as_ref(), 200, sampleTime(sys),
+        (void)stem::control::pick_freq_grid(p.as_ref(), z.as_ref(), 200, sampleTime(sys),
                                             w.as_mut_ref());
         return w;
     }
@@ -105,7 +105,7 @@ void freq_sys_argcheck(const Value &sys) {
 Value evalfr(const Value &sys, keel::f64 f, keel::Allocator *mr) {
     freq_sys_argcheck(sys);
     const auto nd = toNumDen(sys, mr);
-    const auto h_res = keel::control::evalfr_tf(nd.num.as_ref(), nd.den.as_ref(), f, sampleTime(sys));
+    const auto h_res = stem::control::evalfr_tf(nd.num.as_ref(), nd.den.as_ref(), f, sampleTime(sys));
     const keel::c64 h = h_res.value_or(keel::c64(keel::Limits<keel::f64>::quiet_nan(), 0.0));
     Value out = Value::matrix(1, 1, ValueType::COMPLEX, mr);
     out.complexDataMut()[0] = h;
@@ -117,7 +117,7 @@ Value freqresp(const Value &sys, const Value &w, keel::Allocator *mr) {
     const auto nd = toNumDen(sys, mr);
     const auto wv = readW(sys, w, mr);
     keel::Array<keel::c64> h(wv.size(), keel::c64(0.0, 0.0), mr);
-    (void)keel::control::freqresp_tf(nd.num.as_ref(), nd.den.as_ref(), wv.as_ref(),
+    (void)stem::control::freqresp_tf(nd.num.as_ref(), nd.den.as_ref(), wv.as_ref(),
                                      sampleTime(sys), h.as_mut_ref());
     return colComplex(h.as_ref(), mr);
 }
@@ -128,7 +128,7 @@ BodeResult bode(const Value &sys, const Value &wArg, keel::Allocator *mr) {
     const auto w = readW(sys, wArg, mr);
     keel::Array<keel::f64> mag(w.size(), 0.0, mr);
     keel::Array<keel::f64> phase(w.size(), 0.0, mr);
-    (void)keel::control::bode_tf(nd.num.as_ref(), nd.den.as_ref(), w.as_ref(), sampleTime(sys),
+    (void)stem::control::bode_tf(nd.num.as_ref(), nd.den.as_ref(), w.as_ref(), sampleTime(sys),
                                  mag.as_mut_ref(), phase.as_mut_ref(), mr);
     return {colDouble(mag.as_ref(), mr),
             colDouble(phase.as_ref(), mr),
@@ -141,7 +141,7 @@ NyquistResult nyquist(const Value &sys, const Value &wArg, keel::Allocator *mr) 
     const auto w = readW(sys, wArg, mr);
     keel::Array<keel::f64> re(w.size(), 0.0, mr);
     keel::Array<keel::f64> im(w.size(), 0.0, mr);
-    (void)keel::control::nyquist_tf(nd.num.as_ref(), nd.den.as_ref(), w.as_ref(), sampleTime(sys),
+    (void)stem::control::nyquist_tf(nd.num.as_ref(), nd.den.as_ref(), w.as_ref(), sampleTime(sys),
                                     re.as_mut_ref(), im.as_mut_ref());
     return {colDouble(re.as_ref(), mr), colDouble(im.as_ref(), mr), colDouble(w.as_ref(), mr)};
 }
@@ -176,7 +176,7 @@ rlocus(const Value &sys, const Value &kArg, keel::Allocator *mr) {
     const keel::usize K = ks.size();
     Value R = Value::matrix(K, n, ValueType::COMPLEX, mr);
     if (n > 0 && K > 0) {
-        (void)keel::control::rlocus_tf(
+        (void)stem::control::rlocus_tf(
             nd.num.as_ref(), nd.den.as_ref(), ks.as_ref(),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(R.complexDataMut(), K * n), K, n),
             mr);

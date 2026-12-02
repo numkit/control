@@ -15,7 +15,7 @@
 
 #include <keel/array.h>
 #include <keel/algo.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
@@ -291,7 +291,7 @@ DampResult damp(const Value &sys, keel::Allocator *mr)
 
     Value wn = Value::matrix(N, 1, ValueType::DOUBLE, mr);
     Value zeta = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    (void)keel::control::damp(pv.as_ref(), Ts,
+    (void)stem::control::damp(pv.as_ref(), Ts,
                               keel::MutArrayRef<keel::f64>(wn.doubleDataMut(), N),
                               keel::MutArrayRef<keel::f64>(zeta.doubleDataMut(), N));
     return {keel::move(wn), keel::move(zeta), keel::move(p)};

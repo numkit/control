@@ -114,24 +114,28 @@ if(NOT TARGET numkit_ops)
     endif()
 endif()
 
-# Dependency: keel::control (zero-STL control-systems numerical kernels)
-if(NOT TARGET keel::control)
-    find_package(keel_control QUIET CONFIG)
-    if(TARGET keel::keel_control AND NOT TARGET keel::control)
-        add_library(keel::control ALIAS keel::keel_control)
+# Dependency: stem::control (zero-STL control-systems numerical kernels)
+if(NOT TARGET stem::control)
+    find_package(stem_control QUIET CONFIG)
+    if(TARGET stem::stem_control AND NOT TARGET stem::control)
+        add_library(stem::control ALIAS stem::stem_control)
     endif()
 endif()
-if(NOT TARGET keel::control)
-    set(KEEL_CONTROL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/control/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_CONTROL)
-        set(FETCHCONTENT_SOURCE_DIR_KEEL_CONTROL "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/control" CACHE PATH "Local keel_control checkout")
+if(NOT TARGET stem::control)
+    set(STEM_CONTROL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_CONTROL)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/control/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_CONTROL "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/control" CACHE PATH "Local stem_control checkout")
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/control/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_CONTROL "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/control" CACHE PATH "Local stem_control checkout")
+        endif()
     endif()
     FetchContent_Declare(
-        keel_control
-        GIT_REPOSITORY https://github.com/keelcpp/control.git
-        GIT_TAG        aec93c41911bc60a8453e06c22e50f8b4751a0d0
+        stem_control
+        GIT_REPOSITORY https://github.com/stemcpp/control.git
+        GIT_TAG        a80f87989ebdb96c5f93f49911369741300f853d
     )
-    FetchContent_MakeAvailable(keel_control)
+    FetchContent_MakeAvailable(stem_control)
 endif()
 
 file(GLOB_RECURSE CONTROL_COMPUTE_SOURCES
@@ -169,7 +173,7 @@ target_include_directories(numkit_control_core
 
 target_link_libraries(numkit_control_core
     PUBLIC numkit_value numkit_sys numkit_ops
-    PRIVATE keel::control
+    PRIVATE stem::control
 )
 
 if(MSVC)

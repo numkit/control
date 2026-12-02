@@ -1,10 +1,10 @@
 // toolboxes/control/src/riccati/riccati.cpp
 //
-// Algebraic Riccati solvers (care / dare), delegated to keel::control.
+// Algebraic Riccati solvers (care / dare), delegated to stem::control.
 
 #include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/format.h>
 #include <keel/linalg.h>
 #include <keel/memory.h>
@@ -161,7 +161,7 @@ RiccatiResult care(const Value &Av, const Value &Bv, const Value &Qv,
     out.G = Value::matrix(m, n, ValueType::DOUBLE, mr);
 
     if (n > 0 && m > 0) {
-        const auto st = keel::control::care(
+        const auto st = stem::control::care(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),
             keel::MatRef<keel::f64>(B.as_ref(), n, m),
             keel::MatRef<keel::f64>(Q.as_ref(), n, n),
@@ -202,7 +202,7 @@ RiccatiResult dare(const Value &Av, const Value &Bv, const Value &Qv,
     out.G = Value::matrix(m, n, ValueType::DOUBLE, mr);
 
     if (n > 0 && m > 0) {
-        const auto st = keel::control::dare(
+        const auto st = stem::control::dare(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),
             keel::MatRef<keel::f64>(B.as_ref(), n, m),
             keel::MatRef<keel::f64>(Q.as_ref(), n, n),

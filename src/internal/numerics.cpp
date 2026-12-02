@@ -1,9 +1,9 @@
 // toolboxes/control/src/internal/numerics.cpp
 //
-// Shared numerical kernels delegated to keel::control — see internal/numerics.hpp.
+// Shared numerical kernels delegated to stem::control — see internal/numerics.hpp.
 
 #include <keel/core.h>
-#include <keel/control.h>
+#include <stem/control.h>
 #include <keel/linalg.h>
 #include <numkit/control/internal/numerics.hpp>
 
@@ -72,7 +72,7 @@ Vec charPoly(const Mat &A, keel::usize n)
         return coeff;
     }
     Vec coeff(n + 1, 0.0);
-    (void)keel::control::char_poly(keel::MatRef<keel::f64>(A.as_ref(), n, n), coeff.as_mut_ref());
+    (void)stem::control::char_poly(keel::MatRef<keel::f64>(A.as_ref(), n, n), coeff.as_mut_ref());
     return coeff;
 }
 
