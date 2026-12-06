@@ -19,7 +19,7 @@
 #include <numkit/control/conversion/conversion.hpp>
 
 #include <numkit/builtin/polyfun.hpp>
-#include <numkit/signal/convolution/convolution.hpp>
+#include <numkit/dsp/convolution.hpp>
 
 // Compute-only TU: Value substrate + Error, no engine. The series / parallel
 // / feedback builtins (CallContext wrappers) live in connect/connect_reg.cpp.

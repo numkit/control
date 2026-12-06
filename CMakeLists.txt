@@ -172,7 +172,7 @@ target_include_directories(numkit_control_core
 )
 
 target_link_libraries(numkit_control_core
-    PUBLIC numkit_value numkit_sys numkit_ops
+    PUBLIC numkit_value numkit_sys numkit_ops numkit_dsp
     PRIVATE stem::control
 )
 
