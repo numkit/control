@@ -33,20 +33,11 @@ namespace numkit::control {
 namespace {
 
 Value rowVec(const Value &v, keel::Allocator *mr) {
-    // Always represent coefficient lists as a row vector, copying
-    // through the user memory resource so the struct fields don't
-    // alias caller-side scratch memory.
     const keel::usize N = v.numel();
-    if (v.type() == ValueType::COMPLEX) {
-        Value r = Value::matrix(1, N, ValueType::COMPLEX, mr);
-        const keel::c64 *src = v.complexData();
-        keel::c64 *rd = r.complexDataMut();
-        for (keel::usize i = 0; i < N; ++i) rd[i] = src[i];
-        return r;
-    }
-    Value r = Value::matrix(1, N, ValueType::DOUBLE, mr);
-    keel::f64 *rd = r.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) rd[i] = v.elemAsDouble(i);
+    if (v.type() == ValueType::COMPLEX)
+        return Value::fromRow(keel::ArrayRef<keel::c64>(v.complexData(), N), mr);
+    Value r = Value::forDimsUninit(Dims(1, N), ValueType::DOUBLE, mr);
+    v.copyAsDouble(r.doubleDataMut());
     return r;
 }
 
@@ -292,15 +283,12 @@ Value ss(const Value &A, const Value &B, const Value &C, const Value &D, keel::f
         const keel::usize r = m.dims().rows();
         const keel::usize c = m.dims().cols();
         if (m.type() == ValueType::COMPLEX) {
-            Value out = Value::matrix(r, c, ValueType::COMPLEX, mr);
-            const keel::c64 *src = m.complexData();
-            keel::c64 *od = out.complexDataMut();
-            for (keel::usize i = 0; i < r * c; ++i) od[i] = src[i];
+            Value out = Value::forDimsUninit(Dims(r, c), ValueType::COMPLEX, mr);
+            keel::copy(m.complexData(), m.complexData() + r * c, out.complexDataMut());
             return out;
         }
-        Value out = Value::matrix(r, c, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        for (keel::usize i = 0; i < r * c; ++i) od[i] = m.elemAsDouble(i);
+        Value out = Value::forDimsUninit(Dims(r, c), ValueType::DOUBLE, mr);
+        m.copyAsDouble(out.doubleDataMut());
         return out;
     };
     s.field("A") = copyMat(Av);
@@ -332,22 +320,15 @@ Value frd(const Value &response, const Value &frequency, keel::f64 Ts, keel::All
     frd_argcheck(response, frequency);
     Value s = tagStruct("frd", Ts, mr);
     const keel::usize N = frequency.numel();
-    // resp may be complex; copy as column vector.
     if (response.type() == ValueType::COMPLEX) {
-        Value rv = Value::matrix(N, 1, ValueType::COMPLEX, mr);
-        const keel::c64 *src = response.complexData();
-        keel::c64 *rd = rv.complexDataMut();
-        for (keel::usize i = 0; i < N; ++i) rd[i] = src[i];
-        s.field("resp") = keel::move(rv);
+        s.field("resp") = Value::fromCol(keel::ArrayRef<keel::c64>(response.complexData(), N), mr);
     } else {
-        Value rv = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-        keel::f64 *rd = rv.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) rd[i] = response.elemAsDouble(i);
+        Value rv = Value::forDimsUninit(Dims(N, 1), ValueType::DOUBLE, mr);
+        response.copyAsDouble(rv.doubleDataMut());
         s.field("resp") = keel::move(rv);
     }
-    Value fv = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    keel::f64 *fd = fv.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) fd[i] = frequency.elemAsDouble(i);
+    Value fv = Value::forDimsUninit(Dims(N, 1), ValueType::DOUBLE, mr);
+    frequency.copyAsDouble(fv.doubleDataMut());
     s.field("freq") = keel::move(fv);
     return internal::wrapLtiObject("frd", keel::move(s), mr);
 }
@@ -371,32 +352,11 @@ void matmul_n(const keel::Array<T> &A, keel::usize aR, keel::usize aC,
         keel::MutMatRef<T>(C.as_mut_ref(), aR, bC));
 }
 
-keel::Array<keel::f64> readMat(const Value &v) {
-    const keel::usize r = v.dims().rows();
-    const keel::usize c = v.dims().cols();
-    keel::Array<keel::f64> out(r * c);
-    for (keel::usize i = 0; i < r * c; ++i) out[i] = v.elemAsDouble(i);
-    return out;
-}
-
-keel::Array<keel::c64> readCMat(const Value &v) {
-    const keel::usize r = v.dims().rows();
-    const keel::usize c = v.dims().cols();
-    keel::Array<keel::c64> out(r * c);
-    if (v.isComplex()) {
-        const keel::c64 *cd = v.complexData();
-        for (keel::usize i = 0; i < r * c; ++i) out[i] = cd[i];
-    } else {
-        for (keel::usize i = 0; i < r * c; ++i) out[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
-    return out;
-}
-
 bool inverse_n(const Value &T, keel::Array<keel::f64> &out, keel::usize n, keel::Allocator *mr) {
     if (T.dims().rows() != n || T.dims().cols() != n) return false;
     out.assign(n * n, 0.0);
     if (n == 0) return true;
-    const auto Tm = readMat(T);
+    const auto Tm = internal::readDoubleVec(T, mr);
     return keel::linalg::inv(
         keel::MatRef<keel::f64>(Tm.as_ref(), n, n),
         keel::MutMatRef<keel::f64>(out.as_mut_ref(), n, n),
@@ -407,7 +367,7 @@ bool inverse_n_cplx(const Value &T, keel::Array<keel::c64> &out, keel::usize n, 
     if (T.dims().rows() != n || T.dims().cols() != n) return false;
     out.assign(n * n, keel::c64(0.0, 0.0));
     if (n == 0) return true;
-    const auto Tm = readCMat(T);
+    const auto Tm = internal::readComplexVec(T, mr);
     return keel::linalg::inv(
         keel::MatRef<keel::c64>(Tm.as_ref(), n, n),
         keel::MutMatRef<keel::c64>(out.as_mut_ref(), n, n),
@@ -431,10 +391,7 @@ Value padToLen(const Value &row, keel::usize targetLen, keel::Allocator *mr) {
     const keel::usize N = row.numel();
     if (N >= targetLen) return rowVec(row, mr);
     Value out = Value::matrix(1, targetLen, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    const keel::usize pad = targetLen - N;
-    for (keel::usize i = 0; i < pad; ++i)     od[i] = 0.0;
-    for (keel::usize i = 0; i < N;   ++i)     od[pad + i] = row.elemAsDouble(i);
+    row.copyAsDouble(out.doubleDataMut() + (targetLen - N));
     return out;
 }
 
@@ -448,16 +405,10 @@ Value wrapCell(const Value &v, keel::Allocator *mr) {
 // Column-vector copy (used for zpkdata's z/p outputs).
 Value colVec(const Value &v, keel::Allocator *mr) {
     const keel::usize N = v.numel();
-    if (v.type() == ValueType::COMPLEX) {
-        Value r = Value::matrix(N, 1, ValueType::COMPLEX, mr);
-        const keel::c64 *src = v.complexData();
-        keel::c64 *rd = r.complexDataMut();
-        for (keel::usize i = 0; i < N; ++i) rd[i] = src[i];
-        return r;
-    }
-    Value r = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    keel::f64 *rd = r.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) rd[i] = v.elemAsDouble(i);
+    if (v.type() == ValueType::COMPLEX)
+        return Value::fromCol(keel::ArrayRef<keel::c64>(v.complexData(), N), mr);
+    Value r = Value::forDimsUninit(Dims(N, 1), ValueType::DOUBLE, mr);
+    v.copyAsDouble(r.doubleDataMut());
     return r;
 }
 
@@ -676,19 +627,18 @@ Value ss2ss(const Value &sys, const Value &T, keel::Allocator *mr)
         if (!inverse_n_cplx(Tc, Tinv, n, mr))
             throw Error("ss2ss: T is singular",
                         0, 0, "ss2ss", "", "numkit:ss2ss:singular");
-        auto Tm = readCMat(Tc);
-        auto Am = readCMat(Av);
-        auto Bm = readCMat(Bv);
-        auto Cm = readCMat(Cv);
+        auto Tm = internal::readComplexVec(Tc, mr);
+        auto Am = internal::readComplexVec(Av, mr);
+        auto Bm = internal::readComplexVec(Bv, mr);
+        auto Cm = internal::readComplexVec(Cv, mr);
         keel::Array<keel::c64> M, Anew, Bnew, Cnew;
         matmul_n(Am, n, n, Tinv, n, n, M);
         matmul_n(Tm, n, n, M, n, n, Anew);
         matmul_n(Tm, n, n, Bm, n, m, Bnew);
         matmul_n(Cm, p, n, Tinv, n, n, Cnew);
         auto putCMat = [&](keel::ArrayRef<keel::c64> v, keel::usize rr, keel::usize cc) {
-            Value out = Value::matrix(rr, cc, ValueType::COMPLEX, mr);
-            keel::c64 *od = out.complexDataMut();
-            for (keel::usize i = 0; i < rr * cc; ++i) od[i] = v[i];
+            Value out = Value::forDimsUninit(Dims(rr, cc), ValueType::COMPLEX, mr);
+            if (!v.empty()) keel::copy(v.begin(), v.end(), out.complexDataMut());
             return out;
         };
         Value out = tagStruct("ss", s.field("Ts").toScalar(), mr);
@@ -704,10 +654,10 @@ Value ss2ss(const Value &sys, const Value &T, keel::Allocator *mr)
         throw Error("ss2ss: T is singular",
                     0, 0, "ss2ss", "", "numkit:ss2ss:singular");
 
-    keel::Array<keel::f64> Tm = readMat(Tc);
-    keel::Array<keel::f64> Am = readMat(Av);
-    keel::Array<keel::f64> Bm = readMat(Bv);
-    keel::Array<keel::f64> Cm = readMat(Cv);
+    keel::Array<keel::f64> Tm = internal::readDoubleVec(Tc, mr);
+    keel::Array<keel::f64> Am = internal::readDoubleVec(Av, mr);
+    keel::Array<keel::f64> Bm = internal::readDoubleVec(Bv, mr);
+    keel::Array<keel::f64> Cm = internal::readDoubleVec(Cv, mr);
 
     keel::Array<keel::f64> M, Anew, Bnew, Cnew;
     matmul_n(Am, n, n, Tinv, n, n, M);
@@ -716,9 +666,8 @@ Value ss2ss(const Value &sys, const Value &T, keel::Allocator *mr)
     matmul_n(Cm, p, n, Tinv, n, n, Cnew);
 
     auto putMat = [&](keel::ArrayRef<keel::f64> v, keel::usize rr, keel::usize cc) {
-        Value out = Value::matrix(rr, cc, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        for (keel::usize i = 0; i < rr * cc; ++i) od[i] = v[i];
+        Value out = Value::forDimsUninit(Dims(rr, cc), ValueType::DOUBLE, mr);
+        if (!v.empty()) keel::copy(v.begin(), v.end(), out.doubleDataMut());
         return out;
     };
 

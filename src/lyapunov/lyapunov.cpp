@@ -23,21 +23,12 @@ namespace {
 using Mat = internal::Mat;
 using CMat = internal::CMat;
 
-Mat readMat(const Value &v, keel::usize r, keel::usize c) {
-    Mat M(r * c, 0.0);
-    for (keel::usize i = 0; i < r * c; ++i) M[i] = v.elemAsDouble(i);
-    return M;
+Mat readMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/) {
+    return internal::readDoubleVec(v);
 }
 
-CMat readCMat(const Value &v, keel::usize r, keel::usize c) {
-    CMat M(r * c, keel::c64(0.0, 0.0));
-    if (v.isComplex()) {
-        const keel::c64 *cd = v.complexData();
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = cd[i];
-    } else {
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
-    return M;
+CMat readCMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/) {
+    return internal::readComplexVec(v);
 }
 
 void lyap_argcheck(const Value &A, const Value &Q, const char *name)

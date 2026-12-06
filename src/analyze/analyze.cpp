@@ -9,6 +9,7 @@
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <numkit/control/internal/lti_object.hpp>
+#include <numkit/control/internal/type_gates.hpp>
 #include <numkit/control/analyze/analyze.hpp>
 #include <numkit/control/conversion/conversion.hpp>
 #include <numkit/control/freq/freq.hpp>
@@ -23,15 +24,11 @@ namespace numkit::control {
 namespace {
 
 keel::Array<keel::f64> readCol(const Value &v, keel::Allocator *mr) {
-    keel::Array<keel::f64> out(v.numel(), 0.0, mr);
-    for (keel::usize i = 0; i < v.numel(); ++i) out[i] = v.elemAsDouble(i);
-    return out;
+    return internal::readDoubleVec(v, mr);
 }
 
 Value rowFrom(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
-    Value r = Value::matrix(1, v.size(), ValueType::DOUBLE, mr);
-    for (keel::usize i = 0; i < v.size(); ++i) r.doubleDataMut()[i] = v[i];
-    return r;
+    return Value::fromRow(v, mr);
 }
 
 void dcgain_argcheck(const Value &sys) {

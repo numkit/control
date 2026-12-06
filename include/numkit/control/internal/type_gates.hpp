@@ -37,12 +37,7 @@ namespace numkit::control::internal {
 /// Render "2x3x4" for got-clauses.
 inline keel::String shapeOf(const Value &v)
 {
-    const Dims &d = v.dims();
-    keel::String s = keel::format("{}", d.dim(0));
-    for (keel::i32 k = 1; k < d.ndim(); ++k) {
-        keel::format_into(s, "x{}", d.dim(k));
-    }
-    return s;
+    return v.shapeString();
 }
 
 /// @brief Coercion-set gate: double / complex / single / logical /
@@ -191,15 +186,27 @@ inline Value coerceToDoubleMatrix(const Value &v,
     }
     if (t == ValueType::SINGLE || t == ValueType::LOGICAL
         || t == ValueType::CHAR || isIntegerType(t)) {
-        Value out = Value::matrix(v.dims().rows(), v.dims().cols(),
-                                  ValueType::DOUBLE, mr);
-        const keel::usize n = v.numel();
-        keel::f64 *od = out.doubleDataMut();
-        for (keel::usize i = 0; i < n; ++i)
-            od[i] = v.elemAsDouble(i);
+        Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
+        v.copyAsDouble(out.doubleDataMut());
         return out;
     }
     return v;
+}
+
+/// @brief Copy all elements of `v` into a flat `f64` array using SIMD conversion.
+inline keel::Array<keel::f64> readDoubleVec(const Value &v, keel::Allocator *mr = nullptr)
+{
+    keel::Array<keel::f64> out(v.numel(), mr);
+    v.copyAsDouble(out.as_mut_ref());
+    return out;
+}
+
+/// @brief Copy all elements of `v` into a flat `c64` array using SIMD conversion.
+inline keel::Array<keel::c64> readComplexVec(const Value &v, keel::Allocator *mr = nullptr)
+{
+    keel::Array<keel::c64> out(v.numel(), mr);
+    v.copyAsComplex(out.as_mut_ref());
+    return out;
 }
 
 /// @} group_control

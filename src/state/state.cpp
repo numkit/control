@@ -50,21 +50,12 @@ ABC pullABC(const Value &sys, const char *fn, keel::Allocator *mr) {
     return out;
 }
 
-keel::Array<keel::f64> readMat(const Value &v, keel::usize r, keel::usize c, keel::Allocator *mr) {
-    keel::Array<keel::f64> M(r * c, 0.0, mr);
-    for (keel::usize i = 0; i < r * c; ++i) M[i] = v.elemAsDouble(i);
-    return M;
+keel::Array<keel::f64> readMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/, keel::Allocator *mr) {
+    return internal::readDoubleVec(v, mr);
 }
 
-keel::Array<keel::c64> readCMat(const Value &v, keel::usize r, keel::usize c, keel::Allocator *mr) {
-    keel::Array<keel::c64> M(r * c, keel::c64(0.0, 0.0), mr);
-    if (v.isComplex()) {
-        const keel::c64 *cd = v.complexData();
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = cd[i];
-    } else {
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
-    return M;
+keel::Array<keel::c64> readCMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/, keel::Allocator *mr) {
+    return internal::readComplexVec(v, mr);
 }
 
 Value matFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {

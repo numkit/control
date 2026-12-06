@@ -8,6 +8,7 @@
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
+#include <keel/vmath.h>
 #include <numkit/control/state/place.hpp>
 #include <numkit/control/internal/numerics.hpp>
 #include <numkit/control/internal/type_gates.hpp>
@@ -28,33 +29,13 @@ using Vec = internal::Vec;
 using CMat = internal::CMat;
 using CVec = internal::CVec;
 
-Mat readMat(const Value &v, keel::usize r, keel::usize c) {
-    Mat M(r * c, 0.0);
-    for (keel::usize i = 0; i < r * c; ++i) M[i] = v.elemAsDouble(i);
-    return M;
-}
-
-CMat readCMat(const Value &v, keel::usize r, keel::usize c) {
-    CMat M(r * c, keel::c64(0.0, 0.0));
-    if (v.isComplex()) {
-        const keel::c64 *cd = v.complexData();
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = cd[i];
-    } else {
-        for (keel::usize i = 0; i < r * c; ++i) M[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
-    return M;
-}
-
 Value rowFromVec(const Vec &v, bool asSingle, keel::Allocator *mr) {
     if (asSingle) {
-        Value r = Value::matrix(1, v.size(), ValueType::SINGLE, mr);
-        keel::f32 *fd = r.singleDataMut();
-        for (keel::usize i = 0; i < v.size(); ++i) fd[i] = keel::as<keel::f32>(v[i]);
+        Value r = Value::forDimsUninit(Dims(1, v.size()), ValueType::SINGLE, mr);
+        if (!v.empty()) keel::vmath::convert(v.data(), r.singleDataMut(), v.size());
         return r;
     }
-    Value r = Value::matrix(1, v.size(), ValueType::DOUBLE, mr);
-    if (!v.empty()) keel::copy(v.begin(), v.end(), r.doubleDataMut());
-    return r;
+    return Value::fromRow(v.as_ref(), mr);
 }
 
 void acker_argcheck(const Value &Av, const Value &Bv, const Value &pv)
@@ -97,8 +78,7 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
 
     Value pC = internal::coerceToDoubleMatrix(pv, mr);
     Value coeffs = numkit::builtin::poly(pC, mr);
-    Vec c(coeffs.numel());
-    for (keel::usize i = 0; i < coeffs.numel(); ++i) c[i] = coeffs.elemAsDouble(i);
+    Vec c = internal::readDoubleVec(coeffs, mr);
     if (c.size() != n + 1)
         throw Error("acker: poly(p) returned unexpected length",
                     0, 0, "acker", "", "numkit:acker:poly");
@@ -109,8 +89,8 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
     }
 
     if (wantComplex) {
-        auto A = readCMat(Av, n, n);
-        auto B = readCMat(Bv, n, 1);
+        auto A = internal::readComplexVec(Av, mr);
+        auto B = internal::readComplexVec(Bv, mr);
         Value out = Value::matrix(1, n, ValueType::COMPLEX, mr);
         if (!stem::control::acker_from_poly(
                 keel::MatRef<keel::c64>(A.as_ref(), n, n),
@@ -124,8 +104,8 @@ Value acker(const Value &Av, const Value &Bv, const Value &pv, keel::Allocator *
         return out;
     }
 
-    auto A = readMat(Av, n, n);
-    auto B = readMat(Bv, n, 1);
+    auto A = internal::readDoubleVec(Av, mr);
+    auto B = internal::readDoubleVec(Bv, mr);
     Vec K(n, 0.0);
     if (!stem::control::acker_from_poly(
             keel::MatRef<keel::f64>(A.as_ref(), n, n),

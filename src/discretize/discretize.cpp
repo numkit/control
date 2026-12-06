@@ -14,6 +14,7 @@
 
 #include <numkit/builtin/polyfun.hpp>
 #include <numkit/control/internal/lti_object.hpp>
+#include <numkit/control/internal/type_gates.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
@@ -31,9 +32,7 @@ keel::f64 sampleTime(const Value &sys) {
 }
 
 keel::Array<keel::f64> coeffsReal(const Value &v, keel::Allocator *mr) {
-    keel::Array<keel::f64> out(v.numel(), 0.0, mr);
-    for (keel::usize i = 0; i < v.numel(); ++i) out[i] = v.elemAsDouble(i);
-    return out;
+    return internal::readDoubleVec(v, mr);
 }
 
 Value matFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
@@ -74,12 +73,9 @@ SS toSSiso(const Value &sys, keel::Allocator *mr) {
     SS s;
     s.n = Av.dims().rows();
     s.Ts = Ts;
-    s.A = keel::Array<keel::f64>(s.n * s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n * s.n; ++i) s.A[i] = Av.elemAsDouble(i);
-    s.B = keel::Array<keel::f64>(s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n; ++i) s.B[i] = Bv.elemAsDouble(i);
-    s.C = keel::Array<keel::f64>(s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n; ++i) s.C[i] = Cv.elemAsDouble(i);
+    s.A = internal::readDoubleVec(Av, mr);
+    s.B = internal::readDoubleVec(Bv, mr);
+    s.C = internal::readDoubleVec(Cv, mr);
     s.D = (Dv.numel() == 0) ? 0.0 : Dv.toScalar();
     return s;
 }

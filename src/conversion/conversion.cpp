@@ -11,6 +11,7 @@
 #include <keel/memory.h>
 #include <numkit/control/conversion/conversion.hpp>
 #include <numkit/control/internal/lti_object.hpp>
+#include <numkit/control/internal/type_gates.hpp>
 
 #include <numkit/builtin/polyfun.hpp>
 #include <numkit/value/error.hpp>
@@ -22,28 +23,17 @@ namespace numkit::control {
 namespace {
 
 keel::Array<keel::f64> coeffsReal(const Value &v, keel::Allocator *mr) {
-    keel::Array<keel::f64> out(v.numel(), 0.0, mr);
-    if (v.type() == ValueType::COMPLEX) {
-        const keel::c64 *c = v.complexData();
-        for (keel::usize i = 0; i < v.numel(); ++i) out[i] = c[i].real();
-    } else {
-        for (keel::usize i = 0; i < v.numel(); ++i) out[i] = v.elemAsDouble(i);
-    }
-    return out;
+    return internal::readDoubleVec(v, mr);
 }
 
 keel::Array<keel::f64> stripLeading(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
     keel::usize i = 0;
     while (i + 1 < v.size() && v[i] == 0.0) ++i;
-    keel::Array<keel::f64> out(v.size() - i, 0.0, mr);
-    for (keel::usize k = 0; k < out.size(); ++k) out[k] = v[i + k];
-    return out;
+    return keel::Array<keel::f64>(keel::ArrayRef<keel::f64>(v.data() + i, v.size() - i), mr);
 }
 
 Value rowOfDoubles(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
-    Value r = Value::matrix(1, v.size(), ValueType::DOUBLE, mr);
-    if (!v.empty()) keel::copy(v.begin(), v.end(), r.doubleDataMut());
-    return r;
+    return Value::fromRow(v, mr);
 }
 
 Value matrixFromVec(keel::usize rows, keel::usize cols, keel::ArrayRef<keel::f64> v,

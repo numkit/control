@@ -66,27 +66,15 @@ SS toSSiso(const Value &sys, const char *fn, keel::Allocator *mr) {
     SS s;
     s.n = Av.dims().rows();
     s.Ts = Ts;
-    s.A = Vec(s.n * s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n * s.n; ++i) s.A[i] = Av.elemAsDouble(i);
-    s.B = Vec(s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n; ++i) s.B[i] = Bv.elemAsDouble(i);
-    s.C = Vec(s.n, 0.0, mr);
-    for (keel::usize i = 0; i < s.n; ++i) s.C[i] = Cv.elemAsDouble(i);
+    s.A = internal::readDoubleVec(Av, mr);
+    s.B = internal::readDoubleVec(Bv, mr);
+    s.C = internal::readDoubleVec(Cv, mr);
     s.D = (Dv.numel() == 0) ? 0.0 : Dv.toScalar();
     return s;
 }
 
 keel::Array<keel::c64> polesAsComplex(const Value &sys, keel::Allocator *mr) {
-    Value pV = pole(sys, mr);
-    const keel::usize np = pV.numel();
-    keel::Array<keel::c64> ps(np, keel::c64(0.0, 0.0), mr);
-    if (pV.type() == ValueType::COMPLEX) {
-        const keel::c64 *src = pV.complexData();
-        for (keel::usize i = 0; i < np; ++i) ps[i] = src[i];
-    } else {
-        for (keel::usize i = 0; i < np; ++i) ps[i] = keel::c64(pV.elemAsDouble(i), 0.0);
-    }
-    return ps;
+    return internal::readComplexVec(pole(sys, mr), mr);
 }
 
 Vec readTimeArg(const Value &sys, const Value &tArg, keel::Allocator *mr) {
@@ -96,15 +84,11 @@ Vec readTimeArg(const Value &sys, const Value &tArg, keel::Allocator *mr) {
         auto t_res = stem::control::pick_time_grid(ps.as_ref(), tOverride, mr);
         return t_res.is_ok() ? keel::move(*t_res) : Vec(mr);
     }
-    Vec t(tArg.numel(), 0.0, mr);
-    for (keel::usize i = 0; i < tArg.numel(); ++i) t[i] = tArg.elemAsDouble(i);
-    return t;
+    return internal::readDoubleVec(tArg, mr);
 }
 
 Value colFromVec(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
-    Value r = Value::matrix(v.size(), 1, ValueType::DOUBLE, mr);
-    if (!v.empty()) keel::copy(v.begin(), v.end(), r.doubleDataMut());
-    return r;
+    return Value::fromCol(v, mr);
 }
 
 Value matFromTraj(keel::ArrayRef<keel::f64> xTraj, keel::usize N, keel::usize n,
