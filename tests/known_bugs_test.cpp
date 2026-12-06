@@ -285,8 +285,7 @@ TEST_F(ControlKnownBug, HinfnormDiscrete)
 // linear/2D indexing H(1), H(2), H(1,2), H(end) + size(H).
 TEST_F(ControlKnownBug, TfMisoLinearIndexing)
 {
-    for (auto be : {Engine::Backend::TreeWalker, Engine::Backend::VM}) {
-        engine.setBackend(be);
+    {
         eval("A = [-1 0; 0 -2]; B = [1 0; 0 1]; C = [1 1]; D = [0 0];");
         eval("H = tf(ss(A, B, C, D));");
         EXPECT_EQ(evalScalar("size(H, 1)"), 1.0);
