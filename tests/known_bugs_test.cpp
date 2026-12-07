@@ -4,9 +4,8 @@
 // fixed; remove `DISABLED_` to turn into a live regression guard.
 // MATLAB R2025b reference values.
 
-#include <numkit/control/connect/connect.hpp>
+#include <numkit/control.hpp>
 #include <keel/math.h>
-#include <numkit/core/standard_engine.hpp>
 #include <numkit/core/standard_engine.hpp>
 #include <gtest/gtest.h>
 
@@ -169,8 +168,8 @@ TEST_F(ControlKnownBug, FeedbackSignCppPathUnified)
     }
     // Direct C++ public-API path (the compute does not validate yet).
     try {
-        control::feedback(*engine.getVariable("G"), *engine.getVariable("H"),
-                          2, engine.allocator());
+        (void)control::feedback(*engine.getVariable("G"), *engine.getVariable("H"),
+                                Value::scalar(2.0), {}, engine.allocator());
         FAIL() << "C++ path should reject sign=2";
     } catch (const numkit::Error &e) {
         EXPECT_EQ(e.identifier(), "numkit:feedback:signNotChoice") << e.what();

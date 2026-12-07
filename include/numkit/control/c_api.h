@@ -5,7 +5,7 @@
  * Supports both:
  *   1. Pre-resolved O(1) dispatch (`numkit_control_resolve` + `numkit_control_invoke`)
  *      with zero string hashing on the hot path.
- *   2. Dynamic name/method dispatch (`numkit_control_call`) for MATLAB overloads,
+ *   2. Dynamic name/method dispatch (`numkit_control_call`) for dynamic overloads,
  *      Name-Value pairs, and toolbox object methods.
  */
 #ifndef NUMKIT_CONTROL_C_API_H
@@ -17,19 +17,21 @@
 extern "C" {
 #endif
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#  if defined(NUMKIT_PLUGIN_BUILD)
-#    define NUMKIT_CONTROL_API __declspec(dllexport)
-#  elif defined(NUMKIT_CONTROL_STATIC)
-#    define NUMKIT_CONTROL_API
+#ifndef NUMKIT_CONTROL_API
+#  if defined(_WIN32) || defined(__CYGWIN__)
+#    if defined(NUMKIT_PLUGIN_BUILD)
+#      define NUMKIT_CONTROL_API __declspec(dllexport)
+#    elif defined(NUMKIT_CONTROL_STATIC)
+#      define NUMKIT_CONTROL_API
+#    else
+#      define NUMKIT_CONTROL_API __declspec(dllimport)
+#    endif
 #  else
-#    define NUMKIT_CONTROL_API __declspec(dllimport)
-#  endif
-#else
-#  if defined(__GNUC__) && __GNUC__ >= 4
-#    define NUMKIT_CONTROL_API __attribute__((visibility("default")))
-#  else
-#    define NUMKIT_CONTROL_API
+#    if defined(__GNUC__) && __GNUC__ >= 4
+#      define NUMKIT_CONTROL_API __attribute__((visibility("default")))
+#    else
+#      define NUMKIT_CONTROL_API
+#    endif
 #  endif
 #endif
 
@@ -42,7 +44,7 @@ NUMKIT_CONTROL_API numkit_control_ctx *numkit_control_ctx_create(numkit_error *e
 /* Destroy `control` toolbox context and release its resources. */
 NUMKIT_CONTROL_API void numkit_control_ctx_destroy(numkit_control_ctx *ctx);
 
-/* Seed the `control` context's random number stream (MATLAB `rng(seed)` semantics). */
+/* Seed the `control` context's random number stream (`rng(seed)` semantics). */
 NUMKIT_CONTROL_API void numkit_control_seed_rng(numkit_control_ctx *ctx, uint64_t seed);
 
 /* Return 1 if function `name` is registered in `control`, 0 otherwise. */

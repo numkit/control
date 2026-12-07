@@ -2,16 +2,14 @@
 //
 // Self-contained C-ABI implementation for `numkit/control`.
 #include <keel/array.h>
-#include <keel/memory.h>
 #include <keel/core.h>
+#include <keel/memory.h>
 #include <keel/ref.h>
+#include <numkit/control.hpp>
 #include <numkit/control/c_api.h>
-#include <numkit/control/library.hpp>
 #include <numkit/ops/rng_context.hpp>
 #include <numkit/sys/lite_context.hpp>
 #include <numkit/value/c_api_bridge.hpp>
-
-#include <exception>
 
 struct numkit_control_ctx_s {
     numkit::ops::RngContext rng;
@@ -19,7 +17,7 @@ struct numkit_control_ctx_s {
 
     numkit_control_ctx_s() : ctx(&rng)
     {
-        numkit::ControlLibrary::install(ctx);
+        numkit::control::install(ctx);
     }
 };
 
@@ -35,64 +33,9 @@ int runDispatch(const numkit_val *const *args,
                 numkit_error *err,
                 InvokeFn &&doInvoke) noexcept
 {
-    using numkit::Value;
-    using numkit::c_abi::boxValue;
-    using numkit::c_abi::clearError;
-    using numkit::c_abi::setError;
-    using numkit::c_abi::unboxValue;
-
-    clearError(err);
-    try {
-        if (nargout > 0 && !outs) {
-            setError(err, 1, "outs array must be non-null when nargout > 0");
-            return 1;
-        }
-        for (keel::usize i = 0; i < nargout; ++i) {
-            outs[i] = nullptr;
-        }
-
-        Value inStack[8];
-        keel::Array<Value> inHeap;
-        Value *inPtr = inStack;
-        if (nargs > 8) {
-            inHeap.resize(nargs);
-            inPtr = inHeap.data();
-        }
-        for (keel::usize i = 0; i < nargs; ++i) {
-            inPtr[i] = args && args[i] ? unboxValue(args[i]) : Value::Empty;
-        }
-
-        keel::usize outSlots = nargout == 0 ? 1 : nargout;
-        Value outStack[4];
-        keel::Array<Value> outHeap;
-        Value *outPtr = outStack;
-        if (outSlots > 4) {
-            outHeap.resize(outSlots);
-            outPtr = outHeap.data();
-        }
-
-        doInvoke(keel::ArrayRef<Value>(inPtr, nargs), nargout, keel::MutArrayRef<Value>(outPtr, outSlots));
-
-        keel::usize boxed = 0;
-        try {
-            for (; boxed < nargout; ++boxed) {
-                outs[boxed] = boxValue(keel::move(outPtr[boxed]));
-            }
-        } catch (...) {
-            for (keel::usize j = 0; j < boxed; ++j) {
-                numkit_val_release(outs[j]);
-                outs[j] = nullptr;
-            }
-            throw;
-        }
-        return 0;
-    } catch (const std::exception &ex) {
-        setError(err, 1, ex.what());
-        return 1;
-    } catch (...) {
-        setError(err, 1, "Unknown C++ exception in numkit_control");
-        return 1;
-    }
+    return numkit::c_abi::runDispatch(args, nargs, nargout, outs, err,
+                                      "Unknown C++ exception in numkit_control",
+                                      keel::forward<InvokeFn>(doInvoke));
 }
 
 } // namespace
@@ -134,10 +77,10 @@ int numkit_control_has_function(const numkit_control_ctx *ctx, const char *name)
 }
 
 int numkit_control_register_fn(numkit_control_ctx *ctx,
-                            const char *name,
-                            numkit_host_fn fn,
-                            void *user_data,
-                            numkit_error *err)
+                               const char *name,
+                               numkit_host_fn fn,
+                               void *user_data,
+                               numkit_error *err)
 {
     numkit::c_abi::clearError(err);
     if (!ctx || !name || !*name || !fn) {
@@ -173,12 +116,12 @@ const numkit_fn *numkit_control_resolve(const numkit_control_ctx *ctx, const cha
 }
 
 int numkit_control_invoke(numkit_control_ctx *ctx,
-                       const numkit_fn *fn,
-                       const numkit_val *const *args,
-                       keel::usize nargs,
-                       keel::usize nargout,
-                       numkit_val **outs,
-                       numkit_error *err)
+                          const numkit_fn *fn,
+                          const numkit_val *const *args,
+                          keel::usize nargs,
+                          keel::usize nargout,
+                          numkit_val **outs,
+                          numkit_error *err)
 {
     if (!ctx || !fn) {
         numkit::c_abi::setError(err, 1, "Null context or pre-resolved function pointer");
@@ -194,12 +137,12 @@ int numkit_control_invoke(numkit_control_ctx *ctx,
 }
 
 int numkit_control_call(numkit_control_ctx *ctx,
-                     const char *name,
-                     const numkit_val *const *args,
-                     keel::usize nargs,
-                     keel::usize nargout,
-                     numkit_val **outs,
-                     numkit_error *err)
+                        const char *name,
+                        const numkit_val *const *args,
+                        keel::usize nargs,
+                        keel::usize nargout,
+                        numkit_val **outs,
+                        numkit_error *err)
 {
     if (!ctx || !name || !*name) {
         numkit::c_abi::setError(err, 1, "Null context or empty function name");
@@ -214,24 +157,24 @@ int numkit_control_call(numkit_control_ctx *ctx,
 }
 
 keel::usize numkit_control_format(const numkit_control_ctx *ctx,
-                          const numkit_val *v,
-                          char *buf,
-                          keel::usize buf_cap)
+                                  const numkit_val *v,
+                                  char *buf,
+                                  keel::usize buf_cap)
 {
     if (!ctx || !v) {
-        if (buf && buf_cap > 0) buf[0] = '\0';
-        return 0;
+        if (buf && buf_cap > 0u) buf[0] = '\0';
+        return 0u;
     }
     try {
         keel::String s = ctx->ctx.formatValue(numkit::c_abi::unboxValue(v));
-        if (!buf || buf_cap == 0) return s.size();
-        keel::usize n = keel::min(s.size(), buf_cap - 1);
-        if (n > 0) keel::mem_copy(buf, s.data(), n);
+        if (!buf || buf_cap == 0u) return s.size();
+        const keel::usize n = keel::min(s.size(), buf_cap - 1u);
+        if (n > 0u) keel::mem_copy(buf, s.data(), n);
         buf[n] = '\0';
         return s.size();
     } catch (...) {
-        if (buf && buf_cap > 0) buf[0] = '\0';
-        return 0;
+        if (buf && buf_cap > 0u) buf[0] = '\0';
+        return 0u;
     }
 }
 

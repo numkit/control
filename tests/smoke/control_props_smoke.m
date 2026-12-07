@@ -49,4 +49,4 @@ Gd = tf([1], [1, -0.5], 0.1);
 fprintf('\n--- Gd = 1/(z-0.5), Ts=0.1 ---\n');
 fprintf('  isct  = %d (expect 0)\n', isct(Gd));
 fprintf('  isdt  = %d (expect 1)\n', isdt(Gd));
-fprintf('  control.props.isstable(Gd) = %d (expect 1)\n', control.props.isstable(Gd));
+fprintf('  control.isstable(Gd) = %d (expect 1)\n', control.isstable(Gd));

@@ -138,52 +138,26 @@ if(NOT TARGET stem::control)
     FetchContent_MakeAvailable(stem_control)
 endif()
 
-file(GLOB_RECURSE CONTROL_COMPUTE_SOURCES
-    "src/analyze/*.cpp"
-    "src/connect/*.cpp"
-    "src/conversion/*.cpp"
-    "src/discretize/*.cpp"
-    "src/freq/*.cpp"
-    "src/internal/*.cpp"
-    "src/lti/*.cpp"
-    "src/lyapunov/*.cpp"
-    "src/props/*.cpp"
-    "src/response/*.cpp"
-    "src/riccati/*.cpp"
-    "src/state/*.cpp"
+set(CONTROL_SOURCES
+    src/analyze.cpp
+    src/c_api.cpp
+    src/connect.cpp
+    src/conversion.cpp
+    src/discretize.cpp
+    src/freq.cpp
+    src/lti.cpp
+    src/lti_class.cpp
+    src/lti_data.cpp
+    src/lyapunov.cpp
+    src/module.cpp
+    src/props.cpp
+    src/response.cpp
+    src/riccati.cpp
+    src/state.cpp
 )
-
-file(GLOB_RECURSE CONTROL_PLUGIN_SOURCES
-    "src/register/*.cpp"
-    "src/module.cpp"
-    "src/c_api.cpp"
-)
-
-add_library(numkit_control_core STATIC ${CONTROL_COMPUTE_SOURCES})
-add_library(numkit::control_core ALIAS numkit_control_core)
-set_target_properties(numkit_control_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-target_include_directories(numkit_control_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-
-target_link_libraries(numkit_control_core
-    PUBLIC numkit_value numkit_sys numkit_ops numkit_dsp
-    PRIVATE stem::control
-)
-
-if(MSVC)
-    target_compile_options(numkit_control_core PRIVATE /W4 /MP /bigobj)
-else()
-    target_compile_options(numkit_control_core PRIVATE -Wall -Wextra -fPIC)
-endif()
 
 # Shared plugin module
-add_library(numkit_control SHARED ${CONTROL_PLUGIN_SOURCES})
+add_library(numkit_control SHARED ${CONTROL_SOURCES})
 add_library(numkit::control ALIAS numkit_control)
 
 target_compile_definitions(numkit_control PRIVATE NUMKIT_PLUGIN_BUILD=1)
@@ -196,7 +170,10 @@ target_include_directories(numkit_control
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(numkit_control PUBLIC numkit_control_core numkit_value numkit_sys numkit_ops numkit_value_c)
+target_link_libraries(numkit_control
+    PUBLIC numkit_value numkit_sys numkit_ops numkit_value_c
+    PRIVATE stem::control
+)
 if(APPLE)
     set_target_properties(numkit_control PROPERTIES
         BUILD_RPATH "@loader_path;@loader_path/..;@loader_path/../../lib;@loader_path/../../../lib"
@@ -282,7 +259,7 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
     )
     target_link_libraries(numkit_control_test PRIVATE
-        numkit_control_core
+        numkit_control
         numkit
         GTest::gtest_main
     )

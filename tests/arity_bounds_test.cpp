@@ -70,7 +70,7 @@ std::string callExpr(const Case &c)
 {
     std::string s;
     if (std::string(c.fn) == "isstable")
-        s = "import control.props.isstable; ";
+        s = "import control.isstable; ";
     s += c.call ? c.call : c.fn;
     s += '(';
     for (int i = 0; i <= c.maxArgs; ++i) {

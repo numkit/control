@@ -1,0 +1,349 @@
+// State-space structural properties and pole placement: ctrb, obsv, gram, covar, acker, place.
+
+#include "control_internal.hpp"
+
+#include <keel/array.h>
+#include <keel/complex.h>
+#include <keel/utf8.h>
+#include <keel/vmath.h>
+#include <stem/control.h>
+
+#include <numkit/builtin/polyfun.hpp>
+
+namespace numkit::control {
+
+namespace {
+
+struct StateMatrices
+{
+    Value a, b, c, d;
+};
+
+StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocator *mr)
+{
+    const Value &sd = detail::ltiStruct(sys);
+    StateMatrices out;
+    if (detail::isLtiKind(sys, "ss")) {
+        out.a = sd.field("A");
+        out.b = sd.field("B");
+        out.c = sd.field("C");
+        out.d = sd.field("D");
+        return out;
+    }
+    if (detail::isLtiKind(sys, "tf")) {
+        auto [a, b, c, d] = tf2ss<4>(sd.field("num"), sd.field("den"), mr);
+        out.a = keel::move(a);
+        out.b = keel::move(b);
+        out.c = keel::move(c);
+        out.d = keel::move(d);
+        return out;
+    }
+    if (detail::isLtiKind(sys, "zpk")) {
+        auto [num, den] = zp2tf<2>(sd.field("z"), sd.field("p"), sd.field("k"), mr);
+        auto [a, b, c, d] = tf2ss<4>(num, den, mr);
+        out.a = keel::move(a);
+        out.b = keel::move(b);
+        out.c = keel::move(c);
+        out.d = keel::move(d);
+        return out;
+    }
+    throw Error(keel::format("{}: input 1 (sys) must be an LTI model (tf/zpk/ss)", fn),
+                0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+}
+
+Value realMatrixFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::f64> v, keel::Allocator *mr)
+{
+    Value m = Value::matrix(r, c, ValueType::DOUBLE, mr);
+    if (!v.empty()) keel::mem_copy(m.doubleDataMut(), v.data(), v.size() * sizeof(keel::f64));
+    return m;
+}
+
+Value complexMatrixFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::c64> v, keel::Allocator *mr)
+{
+    Value m = Value::matrix(r, c, ValueType::COMPLEX, mr);
+    if (!v.empty()) keel::mem_copy(m.complexDataMut(), v.data(), v.size() * sizeof(keel::c64));
+    return m;
+}
+
+void verifyPairMatrices(const Value &a, const Value &x, const char *fn,
+                        const char *xName, keel::i32 xNum)
+{
+    detail::requireCoercibleMatrix(a, fn, "A", 1);
+    detail::requireNonIntegerMatrix(a, fn, "A", 1);
+    detail::requireCoercibleMatrix(x, fn, xName, xNum);
+    detail::requireNonIntegerMatrix(x, fn, xName, xNum);
+}
+
+char parseGramType(const Value &type)
+{
+    if (!type.isChar() && !type.isString()) {
+        throw Error(keel::format("gram: input 2 (type) must be 'c' (controllability) or 'o' (observability), as char or string (got a {} {} array).",
+                                 type.shapeString(), mtypeName(type.type())),
+                    0, 0, "gram", "", "numkit:gram:type");
+    }
+    const keel::String ts = type.toString();
+    const char t = ts.empty() ? 'c' : keel::to_ascii_lower(ts[0]);
+    if (t != 'c' && t != 'o') {
+        throw Error(keel::format("gram: input 2 (type) must be 'c' (controllability) or 'o' (observability), as char or string (got '{}').", ts),
+                    0, 0, "gram", "", "numkit:gram:type");
+    }
+    return t;
+}
+
+void raiseLyapError(bool discrete, keel::Error err)
+{
+    if (err.is_ok()) return;
+    const char *fn = discrete ? "dlyap" : "lyap";
+    throw Error(discrete
+                    ? "dlyap: system is singular (A has eigenvalues with product 1)"
+                    : "lyap: system is singular (A has eigenvalues with zero sum)",
+                0, 0, fn, "", keel::format("numkit:{}:singular", fn));
+}
+
+Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
+{
+    verifyPairMatrices(av, bv, "ctrb", "B", 2);
+    const keel::usize n = av.dims().rows();
+    if (av.dims().cols() != n)
+        throw Error("ctrb: A must be square", 0, 0, "ctrb", "", "numkit:ctrb:A");
+    const keel::usize m = bv.dims().cols();
+    if (bv.dims().rows() != n)
+        throw Error("ctrb: B must have the same row count as A", 0, 0, "ctrb", "", "numkit:ctrb:B");
+
+    if (n == 0u || m == 0u) {
+        return Value::matrix(n, n * m,
+                             (av.isComplex() || bv.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+    }
+
+    if (av.isComplex() || bv.isComplex()) {
+        const auto a = av.toComplexArray(mr);
+        const auto b = bv.toComplexArray(mr);
+        keel::Array<keel::c64> co(n * (n * m), keel::c64(0.0, 0.0), mr);
+        (void)stem::control::ctrb(
+            keel::MatRef<keel::c64>(a.as_ref(), n, n),
+            keel::MatRef<keel::c64>(b.as_ref(), n, m),
+            keel::MutMatRef<keel::c64>(co.as_mut_ref(), n, n * m), mr);
+        return complexMatrixFromVec(n, n * m, co.as_ref(), mr);
+    }
+
+    const auto a = av.toDoubleArray(mr);
+    const auto b = bv.toDoubleArray(mr);
+    keel::Array<keel::f64> co(n * (n * m), 0.0, mr);
+    (void)stem::control::ctrb(
+        keel::MatRef<keel::f64>(a.as_ref(), n, n),
+        keel::MatRef<keel::f64>(b.as_ref(), n, m),
+        keel::MutMatRef<keel::f64>(co.as_mut_ref(), n, n * m), mr);
+    return realMatrixFromVec(n, n * m, co.as_ref(), mr);
+}
+
+Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
+{
+    verifyPairMatrices(av, cv, "obsv", "C", 2);
+    const keel::usize n = av.dims().rows();
+    if (av.dims().cols() != n)
+        throw Error("obsv: A must be square", 0, 0, "obsv", "", "numkit:obsv:A");
+    const keel::usize p = cv.dims().rows();
+    if (cv.dims().cols() != n)
+        throw Error("obsv: C must have the same column count as A", 0, 0, "obsv", "", "numkit:obsv:C");
+
+    if (n == 0u || p == 0u) {
+        return Value::matrix(n * p, n,
+                             (av.isComplex() || cv.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+    }
+
+    if (av.isComplex() || cv.isComplex()) {
+        const auto a = av.toComplexArray(mr);
+        const auto c = cv.toComplexArray(mr);
+        keel::Array<keel::c64> ob((n * p) * n, keel::c64(0.0, 0.0), mr);
+        (void)stem::control::obsv(
+            keel::MatRef<keel::c64>(a.as_ref(), n, n),
+            keel::MatRef<keel::c64>(c.as_ref(), p, n),
+            keel::MutMatRef<keel::c64>(ob.as_mut_ref(), n * p, n), mr);
+        return complexMatrixFromVec(n * p, n, ob.as_ref(), mr);
+    }
+
+    const auto a = av.toDoubleArray(mr);
+    const auto c = cv.toDoubleArray(mr);
+    keel::Array<keel::f64> ob((n * p) * n, 0.0, mr);
+    (void)stem::control::obsv(
+        keel::MatRef<keel::f64>(a.as_ref(), n, n),
+        keel::MatRef<keel::f64>(c.as_ref(), p, n),
+        keel::MutMatRef<keel::f64>(ob.as_mut_ref(), n * p, n), mr);
+    return realMatrixFromVec(n * p, n, ob.as_ref(), mr);
+}
+
+Value rowFromRealVec(keel::ArrayRef<keel::f64> v, bool asSingle, keel::Allocator *mr)
+{
+    if (asSingle) {
+        Value r = Value::forDimsUninit(Dims(1u, v.size()), ValueType::SINGLE, mr);
+        if (!v.empty()) keel::vmath::convert(v.data(), r.singleDataMut(), v.size());
+        return r;
+    }
+    return Value::fromRow(v, mr);
+}
+
+void verifyAckerInputs(const Value &av, const Value &bv, const Value &pv)
+{
+    detail::requireCoercibleMatrix(av, "acker", "A", 1);
+    detail::requireNonIntegerMatrix(av, "acker", "A", 1);
+    detail::requireCoercibleMatrix(bv, "acker", "B", 2);
+    detail::requireNonIntegerMatrix(bv, "acker", "B", 2);
+    argcheck::require(pv, "acker", "p", 3, argcheck::kNumericLogical);
+    detail::requireNonIntegerMatrix(pv, "acker", "p", 3);
+
+    const keel::usize n = av.dims().rows();
+    if (av.dims().cols() != n)
+        throw Error("acker: A must be square", 0, 0, "acker", "", "numkit:acker:A");
+    if (bv.dims().rows() != n || bv.dims().cols() != 1u)
+        throw Error("acker: B must be n x 1 (SISO only)", 0, 0, "acker", "", "numkit:acker:B");
+    if (pv.numel() != n)
+        throw Error("acker: pole list must have length n", 0, 0, "acker", "", "numkit:acker:p");
+}
+
+} // namespace
+
+Value ctrb(const Value &aOrSys, const Value &b, keel::Allocator *mr)
+{
+    argcheck::checkNargin(b.isUnset() ? 1u : 2u, 1u, 2u, "ctrb");
+    if (b.isUnset()) {
+        auto abc = pullStateMatrices(aOrSys, "ctrb", mr);
+        return ctrbPair(abc.a, abc.b, mr);
+    }
+    return ctrbPair(aOrSys, b, mr);
+}
+
+Value obsv(const Value &aOrSys, const Value &c, keel::Allocator *mr)
+{
+    argcheck::checkNargin(c.isUnset() ? 1u : 2u, 1u, 2u, "obsv");
+    if (c.isUnset()) {
+        auto abc = pullStateMatrices(aOrSys, "obsv", mr);
+        return obsvPair(abc.a, abc.c, mr);
+    }
+    return obsvPair(aOrSys, c, mr);
+}
+
+Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
+{
+    auto abc = pullStateMatrices(sys, "gram", mr);
+    const char t = parseGramType(type);
+    const keel::usize n = abc.a.dims().rows();
+    if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
+
+    const auto a = abc.a.toDoubleArray(mr);
+    keel::Array<keel::f64> w(n * n, 0.0, mr);
+    keel::Error st = keel::Error::ok();
+    if (t == 'c') {
+        const keel::usize m = abc.b.dims().cols();
+        const auto b = abc.b.toDoubleArray(mr);
+        st = stem::control::gram(
+            keel::MatRef<keel::f64>(a.as_ref(), n, n),
+            (m > 0u) ? keel::MatRef<keel::f64>(b.as_ref(), n, m) : keel::MatRef<keel::f64>{},
+            stem::control::GramType::Controllability, discrete,
+            keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
+    } else {
+        const keel::usize p = abc.c.dims().rows();
+        const auto c = abc.c.toDoubleArray(mr);
+        st = stem::control::gram(
+            keel::MatRef<keel::f64>(a.as_ref(), n, n),
+            (p > 0u) ? keel::MatRef<keel::f64>(c.as_ref(), p, n) : keel::MatRef<keel::f64>{},
+            stem::control::GramType::Observability, discrete,
+            keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
+    }
+    raiseLyapError(discrete, st);
+    return realMatrixFromVec(n, n, w.as_ref(), mr);
+}
+
+void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
+           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    const keel::usize total = detail::countTotalArgs(sys, wv, opts);
+    argcheck::checkNargin(total, 2u, detail::isLtiModel(sys) ? 2u : 5u, "covar");
+
+    auto abc = pullStateMatrices(sys, "covar", mr);
+    const keel::usize n = abc.a.dims().rows();
+    const keel::usize m = abc.b.dims().cols();
+    const keel::usize p = abc.c.dims().rows();
+    const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
+
+    const auto a = abc.a.toDoubleArray(mr);
+    const auto b = abc.b.toDoubleArray(mr);
+    const auto c = abc.c.toDoubleArray(mr);
+    const auto d = abc.d.toDoubleArray(mr);
+
+    keel::Array<keel::f64> pOut(p * p, 0.0, mr);
+    keel::Array<keel::f64> qOut(n * n, 0.0, mr);
+
+    const keel::MatRef<keel::f64> aRef = (n > 0u) ? keel::MatRef<keel::f64>(a.as_ref(), n, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> bRef = (n > 0u && m > 0u) ? keel::MatRef<keel::f64>(b.as_ref(), n, m) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> cRef = (p > 0u && n > 0u) ? keel::MatRef<keel::f64>(c.as_ref(), p, n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> dRef = (p > 0u && m > 0u) ? keel::MatRef<keel::f64>(d.as_ref(), p, m) : keel::MatRef<keel::f64>{};
+    const keel::MutMatRef<keel::f64> pRef = (p > 0u) ? keel::MutMatRef<keel::f64>(pOut.as_mut_ref(), p, p) : keel::MutMatRef<keel::f64>{};
+    const keel::MutMatRef<keel::f64> qRef = (n > 0u) ? keel::MutMatRef<keel::f64>(qOut.as_mut_ref(), n, n) : keel::MutMatRef<keel::f64>{};
+
+    keel::Error st = keel::Error::ok();
+    if (wv.numel() == 1u) {
+        st = stem::control::covar(aRef, bRef, cRef, dRef, wv.toScalar(), discrete, pRef, qRef, mr);
+    } else {
+        const auto w = wv.toDoubleArray(mr);
+        const keel::MatRef<keel::f64> wRef = (m > 0u) ? keel::MatRef<keel::f64>(w.as_ref(), m, m) : keel::MatRef<keel::f64>{};
+        st = stem::control::covar(aRef, bRef, cRef, dRef, wRef, discrete, pRef, qRef, mr);
+    }
+    raiseLyapError(discrete, st);
+
+    if (outs.size() >= 1u) outs[0] = realMatrixFromVec(p, p, pOut.as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = realMatrixFromVec(n, n, qOut.as_ref(), mr);
+}
+
+Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *mr)
+{
+    verifyAckerInputs(av, bv, pv);
+    const keel::usize n = av.dims().rows();
+    const bool wantSingle = (av.type() == ValueType::SINGLE || bv.type() == ValueType::SINGLE || pv.type() == ValueType::SINGLE);
+    const bool wantComplex = (av.isComplex() || bv.isComplex());
+
+    const Value pNorm = pv.isComplex()
+        ? Value::fromCol(pv.toComplexArray(mr).as_ref(), mr)
+        : Value::fromCol(pv.toDoubleArray(mr).as_ref(), mr);
+    const Value coeffs = numkit::builtin::poly(pNorm, mr);
+    const auto c = coeffs.toDoubleArray(mr);
+    if (c.size() != n + 1u)
+        throw Error("acker: poly(p) returned unexpected length", 0, 0, "acker", "", "numkit:acker:poly");
+
+    if (n == 0u) {
+        return Value::matrix(1u, 0u,
+                             wantComplex ? ValueType::COMPLEX : (wantSingle ? ValueType::SINGLE : ValueType::DOUBLE), mr);
+    }
+
+    if (wantComplex) {
+        const auto a = av.toComplexArray(mr);
+        const auto b = bv.toComplexArray(mr);
+        Value out = Value::matrix(1u, n, ValueType::COMPLEX, mr);
+        if (!stem::control::acker_from_poly(
+                keel::MatRef<keel::c64>(a.as_ref(), n, n), b.as_ref(), c.as_ref(),
+                keel::MutArrayRef<keel::c64>(out.complexDataMut(), n), mr).is_ok()) {
+            throw Error("acker: controllability matrix is singular (system is uncontrollable)",
+                        0, 0, "acker", "", "numkit:acker:singular");
+        }
+        return out;
+    }
+
+    const auto a = av.toDoubleArray(mr);
+    const auto b = bv.toDoubleArray(mr);
+    keel::Array<keel::f64> k(n, 0.0, mr);
+    if (!stem::control::acker_from_poly(
+            keel::MatRef<keel::f64>(a.as_ref(), n, n), b.as_ref(), c.as_ref(),
+            k.as_mut_ref(), mr).is_ok()) {
+        throw Error("acker: controllability matrix is singular (system is uncontrollable)",
+                    0, 0, "acker", "", "numkit:acker:singular");
+    }
+    return rowFromRealVec(k.as_ref(), wantSingle, mr);
+}
+
+Value place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr)
+{
+    verifyAckerInputs(a, b, p);
+    return acker(a, b, p, mr);
+}
+
+} // namespace numkit::control
