@@ -39,9 +39,7 @@ keel::f64 sampleTime(const Value &sys) {
 }
 
 keel::Array<keel::f64> coeffsReal(const Value &v, keel::Allocator *alloc) {
-    keel::Array<keel::f64> out(v.numel(), alloc);
-    v.copyAsDouble(out.as_mut_ref());
-    return out;
+    return v.toDoubleArray(alloc);
 }
 
 Value rowOf(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {

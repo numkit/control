@@ -46,10 +46,8 @@ StateSpace pullABCD(const Value &sys, keel::Allocator *mr) {
     return out;
 }
 
-keel::Array<keel::f64> readMat(const Value &v, keel::usize r, keel::usize c, keel::Allocator *mr) {
-    keel::Array<keel::f64> m(r * c, 0.0, mr);
-    for (keel::usize i = 0; i < r * c; ++i) m[i] = v.elemAsDouble(i);
-    return m;
+keel::Array<keel::f64> readMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/, keel::Allocator *mr) {
+    return v.toDoubleArray(mr);
 }
 
 bool hinfnorm_argcheck(const Value &sys) {

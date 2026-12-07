@@ -63,12 +63,6 @@ keel::Array<keel::f64> charPoly(const Value &A, keel::Allocator *mr) {
     return coeff;
 }
 
-keel::Array<keel::c64> toComplexVec(const Value &v) {
-    keel::Array<keel::c64> out(v.numel());
-    v.copyAsComplex(out.as_mut_ref());
-    return out;
-}
-
 Value rowFromCoeffs(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
     return Value::fromRow(v, mr);
 }
@@ -225,7 +219,8 @@ Value isproper(const Value &sys, keel::Allocator *mr) {
 Value isstable(const Value &sys, keel::Allocator *mr) {
     isstable_argcheck(sys);
     Value p = polesOf(sys, mr);
-    auto pv = toComplexVec(p);
+    auto scratch = keel::get_scratch(mr);
+    const auto pv = p.viewComplex(scratch);
     const bool discrete = (sampleTime(sys) > 0.0);
     for (const auto &z : pv) {
         if (discrete) {
@@ -276,13 +271,14 @@ DampResult damp(const Value &sys, keel::Allocator *mr)
 {
     damp_argcheck(sys);
     Value p = polesOf(sys, mr);
-    auto pv = toComplexVec(p);
+    auto scratch = keel::get_scratch(mr);
+    const auto pv = p.viewComplex(scratch);
     const keel::f64 Ts = sampleTime(sys);
     const keel::usize N = pv.size();
 
     Value wn = Value::matrix(N, 1, ValueType::DOUBLE, mr);
     Value zeta = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    (void)stem::control::damp(pv.as_ref(), Ts,
+    (void)stem::control::damp(pv, Ts,
                               keel::MutArrayRef<keel::f64>(wn.doubleDataMut(), N),
                               keel::MutArrayRef<keel::f64>(zeta.doubleDataMut(), N));
     return {keel::move(wn), keel::move(zeta), keel::move(p)};
