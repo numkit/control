@@ -103,14 +103,14 @@ void ControlLibrary::install(PluginContext &engine)
     engine.registerClass(control::detail::makeZpkBuiltinClass());
     engine.registerClass(control::detail::makeFrdBuiltinClass());
 
-    auto reg = [&](const char *sub, const char *name, ExternalFunc fn) {
+    auto reg = [&](const char *sub, const char *name, BuiltinFn fn) {
         keel::String ns = keel::format("control.{}", sub);
-        engine.registerFunction(ns.as_ref(), name, keel::move(fn));
+        engine.registerFunction(ns.as_ref(), name, fn);
         // compat.* registration removed — bare-name resolver replaces it
     };
-    auto regOnly = [&](const char *sub, const char *name, ExternalFunc fn) {
+    auto regOnly = [&](const char *sub, const char *name, BuiltinFn fn) {
         keel::String ns = keel::format("control.{}", sub);
-        engine.registerFunction(ns.as_ref(), name, keel::move(fn));
+        engine.registerFunction(ns.as_ref(), name, fn);
     };
 
     reg("lti", "tf",      &control::detail::tf_reg);
