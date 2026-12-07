@@ -6,6 +6,7 @@
 // proper rational form) — that's left to the user / converters which
 // check on-demand.
 
+#include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/tuple.h>
@@ -13,9 +14,9 @@
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
-#include <keel/linalg.h>
 #include <keel/math.h>
 #include <keel/string.h>
+#include <stem/control.h>
 #include <numkit/control/lti/lti.hpp>
 #include <numkit/control/conversion/conversion.hpp>
 #include <numkit/control/internal/lti_object.hpp>
@@ -334,49 +335,6 @@ Value frd(const Value &response, const Value &frequency, keel::f64 Ts, keel::All
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// Matrix helpers (used by ss2ss for the similarity transform).
-// ──────────────────────────────────────────────────────────────────────
-
-namespace {
-
-template <typename T>
-void matmul_n(const keel::Array<T> &A, keel::usize aR, keel::usize aC,
-              const keel::Array<T> &B, keel::usize bR, keel::usize bC,
-              keel::Array<T> &C)
-{
-    C.assign(aR * bC, T(0));
-    if (aR == 0 || bC == 0 || aC == 0) return;
-    (void)keel::linalg::matmul(
-        keel::MatRef<T>(A.as_ref(), aR, aC),
-        keel::MatRef<T>(B.as_ref(), bR, bC),
-        keel::MutMatRef<T>(C.as_mut_ref(), aR, bC));
-}
-
-bool inverse_n(const Value &T, keel::Array<keel::f64> &out, keel::usize n, keel::Allocator *mr) {
-    if (T.dims().rows() != n || T.dims().cols() != n) return false;
-    out.assign(n * n, 0.0);
-    if (n == 0) return true;
-    const auto Tm = internal::readDoubleVec(T, mr);
-    return keel::linalg::inv(
-        keel::MatRef<keel::f64>(Tm.as_ref(), n, n),
-        keel::MutMatRef<keel::f64>(out.as_mut_ref(), n, n),
-        mr).is_ok();
-}
-
-bool inverse_n_cplx(const Value &T, keel::Array<keel::c64> &out, keel::usize n, keel::Allocator *mr) {
-    if (T.dims().rows() != n || T.dims().cols() != n) return false;
-    out.assign(n * n, keel::c64(0.0, 0.0));
-    if (n == 0) return true;
-    const auto Tm = internal::readComplexVec(T, mr);
-    return keel::linalg::inv(
-        keel::MatRef<keel::c64>(Tm.as_ref(), n, n),
-        keel::MutMatRef<keel::c64>(out.as_mut_ref(), n, n),
-        mr).is_ok();
-}
-
-} // anonymous
-
-// ──────────────────────────────────────────────────────────────────────
 // Extractors: tfdata / zpkdata / ssdata / frdata
 // ──────────────────────────────────────────────────────────────────────
 
@@ -587,26 +545,7 @@ frdata(const Value &sys, keel::Allocator *mr)
 {
     frdata_argcheck(sys);
     const Value &s = internal::ltiStruct(sys);
-    // Shallow copy through the user resource; resp / freq are already
-    // stored as column vectors by frd().
-    Value resp = s.field("resp");
-    Value freq = s.field("freq");
-    // Defensive copy so callers don't observe aliasing into the struct.
-    auto copyV = [&](const Value &v) -> Value {
-        const keel::usize N = v.numel();
-        if (v.type() == ValueType::COMPLEX) {
-            Value out = Value::matrix(N, 1, ValueType::COMPLEX, mr);
-            const keel::c64 *src = v.complexData();
-            keel::c64 *od = out.complexDataMut();
-            for (keel::usize i = 0; i < N; ++i) od[i] = src[i];
-            return out;
-        }
-        Value out = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) od[i] = v.elemAsDouble(i);
-        return out;
-    };
-    return {copyV(resp), copyV(freq)};
+    return {colVec(s.field("resp"), mr), colVec(s.field("freq"), mr)};
 }
 
 Value ss2ss(const Value &sys, const Value &T, keel::Allocator *mr)
@@ -622,59 +561,48 @@ Value ss2ss(const Value &sys, const Value &T, keel::Allocator *mr)
     const keel::usize m = Bv.dims().cols();
     const keel::usize p = Cv.dims().rows();
 
+    auto scratch = keel::get_scratch(mr);
     if (Tc.isComplex() || Av.isComplex() || Bv.isComplex() || Cv.isComplex()) {
-        keel::Array<keel::c64> Tinv;
-        if (!inverse_n_cplx(Tc, Tinv, n, mr))
-            throw Error("ss2ss: T is singular",
-                        0, 0, "ss2ss", "", "numkit:ss2ss:singular");
-        auto Tm = internal::readComplexVec(Tc, mr);
-        auto Am = internal::readComplexVec(Av, mr);
-        auto Bm = internal::readComplexVec(Bv, mr);
-        auto Cm = internal::readComplexVec(Cv, mr);
-        keel::Array<keel::c64> M, Anew, Bnew, Cnew;
-        matmul_n(Am, n, n, Tinv, n, n, M);
-        matmul_n(Tm, n, n, M, n, n, Anew);
-        matmul_n(Tm, n, n, Bm, n, m, Bnew);
-        matmul_n(Cm, p, n, Tinv, n, n, Cnew);
-        auto putCMat = [&](keel::ArrayRef<keel::c64> v, keel::usize rr, keel::usize cc) {
-            Value out = Value::forDimsUninit(Dims(rr, cc), ValueType::COMPLEX, mr);
-            if (!v.empty()) keel::copy(v.begin(), v.end(), out.complexDataMut());
-            return out;
-        };
+        Value Anew = Value::matrix(n, n, ValueType::COMPLEX, mr);
+        Value Bnew = Value::matrix(n, m, ValueType::COMPLEX, mr);
+        Value Cnew = Value::matrix(p, n, ValueType::COMPLEX, mr);
+        if (!stem::control::ss_similarity_transform(
+                keel::MatRef<keel::c64>(Av.viewComplex(scratch), n, n),
+                keel::MatRef<keel::c64>(Bv.viewComplex(scratch), n, m),
+                keel::MatRef<keel::c64>(Cv.viewComplex(scratch), p, n),
+                keel::MatRef<keel::c64>(Tc.viewComplex(scratch), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(Anew.complexDataMut(), n * n), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(Bnew.complexDataMut(), n * m), n, m),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(Cnew.complexDataMut(), p * n), p, n),
+                scratch.allocator()).is_ok()) {
+            throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
+        }
         Value out = tagStruct("ss", s.field("Ts").toScalar(), mr);
-        out.field("A") = putCMat(Anew, n, n);
-        out.field("B") = putCMat(Bnew, n, m);
-        out.field("C") = putCMat(Cnew, p, n);
+        out.field("A") = keel::move(Anew);
+        out.field("B") = keel::move(Bnew);
+        out.field("C") = keel::move(Cnew);
         out.field("D") = Dv;
         return internal::wrapLtiObject("ss", keel::move(out), mr);
     }
 
-    keel::Array<keel::f64> Tinv;
-    if (!inverse_n(Tc, Tinv, n, mr))
-        throw Error("ss2ss: T is singular",
-                    0, 0, "ss2ss", "", "numkit:ss2ss:singular");
-
-    keel::Array<keel::f64> Tm = internal::readDoubleVec(Tc, mr);
-    keel::Array<keel::f64> Am = internal::readDoubleVec(Av, mr);
-    keel::Array<keel::f64> Bm = internal::readDoubleVec(Bv, mr);
-    keel::Array<keel::f64> Cm = internal::readDoubleVec(Cv, mr);
-
-    keel::Array<keel::f64> M, Anew, Bnew, Cnew;
-    matmul_n(Am, n, n, Tinv, n, n, M);
-    matmul_n(Tm, n, n, M, n, n, Anew);
-    matmul_n(Tm, n, n, Bm, n, m, Bnew);
-    matmul_n(Cm, p, n, Tinv, n, n, Cnew);
-
-    auto putMat = [&](keel::ArrayRef<keel::f64> v, keel::usize rr, keel::usize cc) {
-        Value out = Value::forDimsUninit(Dims(rr, cc), ValueType::DOUBLE, mr);
-        if (!v.empty()) keel::copy(v.begin(), v.end(), out.doubleDataMut());
-        return out;
-    };
-
+    Value Anew = Value::matrix(n, n, ValueType::DOUBLE, mr);
+    Value Bnew = Value::matrix(n, m, ValueType::DOUBLE, mr);
+    Value Cnew = Value::matrix(p, n, ValueType::DOUBLE, mr);
+    if (!stem::control::ss_similarity_transform(
+            keel::MatRef<keel::f64>(Av.viewDouble(scratch), n, n),
+            keel::MatRef<keel::f64>(Bv.viewDouble(scratch), n, m),
+            keel::MatRef<keel::f64>(Cv.viewDouble(scratch), p, n),
+            keel::MatRef<keel::f64>(Tc.viewDouble(scratch), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Anew.doubleDataMut(), n * n), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Bnew.doubleDataMut(), n * m), n, m),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Cnew.doubleDataMut(), p * n), p, n),
+            scratch.allocator()).is_ok()) {
+        throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
+    }
     Value out = tagStruct("ss", s.field("Ts").toScalar(), mr);
-    out.field("A") = putMat(Anew, n, n);
-    out.field("B") = putMat(Bnew, n, m);
-    out.field("C") = putMat(Cnew, p, n);
+    out.field("A") = keel::move(Anew);
+    out.field("B") = keel::move(Bnew);
+    out.field("C") = keel::move(Cnew);
     out.field("D") = Dv;
     return internal::wrapLtiObject("ss", keel::move(out), mr);
 }

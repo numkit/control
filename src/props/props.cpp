@@ -13,6 +13,7 @@
 // works for SISO systems, which is what `zero(sys)` is most useful
 // for in a function-form environment.
 
+#include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <stem/control.h>
@@ -21,14 +22,11 @@
 #include <keel/complex.h>
 #include <keel/math.h>
 #include <numkit/control/props/props.hpp>
-#include <numkit/control/internal/numerics.hpp>
 #include <numkit/control/internal/type_gates.hpp>
 #include <numkit/control/conversion/conversion.hpp>
 
 #include <numkit/builtin/polyfun.hpp>
 
-// Compute-only TU: Value substrate + Error, no engine. The is*/order/pole/
-// zero/damp/pzmap/tzero builtins (CallContext wrappers) live in props_reg.cpp.
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/argcheck.hpp>
@@ -50,19 +48,21 @@ Value boolValue(bool b, keel::Allocator *mr) {
     return Value::logicalScalar(b, mr);
 }
 
-// Char poly thin wrapper around the shared Faddeev–LeVerrier kernel.
-// Pulls A out of the LTI struct as a plain column-major double buffer
-// and forwards.
-keel::Array<keel::f64> charPoly(const Value &A) {
+keel::Array<keel::f64> charPoly(const Value &A, keel::Allocator *mr) {
     const keel::usize n = A.dims().rows();
-    keel::Array<keel::f64> Av(n * n);
-    for (keel::usize i = 0; i < n * n; ++i) Av[i] = A.elemAsDouble(i);
-    return internal::charPoly(Av, n);
+    if (n == 0) {
+        keel::Array<keel::f64> coeff(1, 1.0, mr);
+        return coeff;
+    }
+    auto scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> coeff(n + 1, 0.0, mr);
+    (void)stem::control::char_poly(
+        keel::MatRef<keel::f64>(A.viewDouble(scratch), n, n),
+        coeff.as_mut_ref(),
+        scratch.allocator());
+    return coeff;
 }
 
-// Pull a Value (either real or complex) into a vector of complex
-// numbers. Convenient for stability checks where everything compares
-// uniformly.
 keel::Array<keel::c64> toComplexVec(const Value &v) {
     keel::Array<keel::c64> out(v.numel());
     v.copyAsComplex(out.as_mut_ref());
@@ -70,12 +70,9 @@ keel::Array<keel::c64> toComplexVec(const Value &v) {
 }
 
 Value rowFromCoeffs(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
-    Value r = Value::matrix(1, v.size(), ValueType::DOUBLE, mr);
-    if (!v.empty()) keel::copy(v.begin(), v.end(), r.doubleDataMut());
-    return r;
+    return Value::fromRow(v, mr);
 }
 
-// Helper: poles as a column Value, regardless of input form.
 Value polesOf(const Value &sys, keel::Allocator *mr) {
     const Value &d = internal::ltiStruct(sys);
     if (hasKind(sys, "tf"))
@@ -83,13 +80,13 @@ Value polesOf(const Value &sys, keel::Allocator *mr) {
     if (hasKind(sys, "zpk"))
         return d.field("p");
     if (hasKind(sys, "ss")) {
-        auto cp = charPoly(d.field("A"));
-        return numkit::builtin::roots(rowFromCoeffs(cp, mr), mr);
+        auto cp = charPoly(d.field("A"), mr);
+        return numkit::builtin::roots(rowFromCoeffs(cp.as_ref(), mr), mr);
     }
     if ((sys.isNumeric() || sys.isComplex()) && !sys.isObject()
         && sys.dims().rows() == sys.dims().cols()) {
-        auto cp = charPoly(sys);
-        return numkit::builtin::roots(rowFromCoeffs(cp, mr), mr);
+        auto cp = charPoly(sys, mr);
+        return numkit::builtin::roots(rowFromCoeffs(cp.as_ref(), mr), mr);
     }
     throw Error("expected an LTI model (tf/zpk/ss)",
                 0, 0, "lti", "", "numkit:lti:kind");

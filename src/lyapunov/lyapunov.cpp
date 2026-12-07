@@ -2,13 +2,13 @@
 //
 // Continuous and discrete Lyapunov solvers, delegated to stem::control.
 
+#include <keel/array.h>
 #include <keel/core.h>
 #include <stem/control.h>
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
 #include <numkit/control/lyapunov/lyapunov.hpp>
-#include <numkit/control/internal/numerics.hpp>
 #include <numkit/control/internal/type_gates.hpp>
 
 #include <numkit/value/value.hpp>
@@ -20,8 +20,8 @@ namespace numkit::control {
 
 namespace {
 
-using Mat = internal::Mat;
-using CMat = internal::CMat;
+using Mat = keel::Array<keel::f64>;
+using CMat = keel::Array<keel::c64>;
 
 Mat readMat(const Value &v, keel::usize /*r*/, keel::usize /*c*/) {
     return internal::readDoubleVec(v);

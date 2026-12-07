@@ -133,7 +133,7 @@ if(NOT TARGET stem::control)
     FetchContent_Declare(
         stem_control
         GIT_REPOSITORY https://github.com/stemcpp/control.git
-        GIT_TAG        a80f87989ebdb96c5f93f49911369741300f853d
+        GIT_TAG        4b52f432f3d3c308beee25192d672a20fe4c28e8
     )
     FetchContent_MakeAvailable(stem_control)
 endif()

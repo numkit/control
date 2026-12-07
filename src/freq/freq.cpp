@@ -71,9 +71,7 @@ keel::Array<keel::f64> readW(const Value &sys, const Value &wArg, keel::Allocato
                                             w.as_mut_ref());
         return w;
     }
-    keel::Array<keel::f64> w(wArg.numel(), 0.0, mr);
-    for (keel::usize i = 0; i < wArg.numel(); ++i) w[i] = wArg.elemAsDouble(i);
-    return w;
+    return coeffsReal(wArg, mr);
 }
 
 Value colDouble(keel::ArrayRef<keel::f64> v, keel::Allocator *mr) {
@@ -154,17 +152,10 @@ rlocus(const Value &sys, const Value &kArg, keel::Allocator *mr) {
 
     keel::Array<keel::f64> ks(mr);
     if (kArg.numel() == 0) {
-        ks.reserve(101);
-        ks.push_back(0.0);
-        constexpr keel::f64 a = -2.0;
-        constexpr keel::f64 b = 3.0;
-        for (keel::usize i = 0; i < 100; ++i) {
-            const keel::f64 frac = keel::as<keel::f64>(i) / 99.0;
-            ks.push_back(keel::pow(10.0, a + (b - a) * frac));
-        }
+        ks.resize(101);
+        stem::control::default_rlocus_gains(ks.as_mut_ref());
     } else {
-        ks.resize(kArg.numel());
-        for (keel::usize i = 0; i < kArg.numel(); ++i) ks[i] = kArg.elemAsDouble(i);
+        ks = coeffsReal(kArg, mr);
     }
 
     const keel::usize K = ks.size();

@@ -10,7 +10,6 @@
 #include <keel/complex.h>
 #include <keel/vmath.h>
 #include <numkit/control/state/place.hpp>
-#include <numkit/control/internal/numerics.hpp>
 #include <numkit/control/internal/type_gates.hpp>
 
 #include <numkit/builtin/polyfun.hpp>
@@ -24,10 +23,7 @@ namespace numkit::control {
 
 namespace {
 
-using Mat = internal::Mat;
-using Vec = internal::Vec;
-using CMat = internal::CMat;
-using CVec = internal::CVec;
+using Vec = keel::Array<keel::f64>;
 
 Value rowFromVec(const Vec &v, bool asSingle, keel::Allocator *mr) {
     if (asSingle) {
