@@ -64,14 +64,8 @@ keel::Array<keel::f64> charPoly(const Value &A) {
 // numbers. Convenient for stability checks where everything compares
 // uniformly.
 keel::Array<keel::c64> toComplexVec(const Value &v) {
-    const keel::usize N = v.numel();
-    keel::Array<keel::c64> out(N);
-    if (v.type() == ValueType::COMPLEX) {
-        const keel::c64 *src = v.complexData();
-        for (keel::usize i = 0; i < N; ++i) out[i] = src[i];
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
+    keel::Array<keel::c64> out(v.numel());
+    v.copyAsComplex(out.as_mut_ref());
     return out;
 }
 

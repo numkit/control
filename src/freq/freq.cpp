@@ -32,20 +32,14 @@ keel::f64 sampleTime(const Value &sys) {
 }
 
 keel::Array<keel::f64> coeffsReal(const Value &v, keel::Allocator *mr) {
-    keel::Array<keel::f64> out(v.numel(), 0.0, mr);
-    for (keel::usize i = 0; i < v.numel(); ++i) out[i] = v.elemAsDouble(i);
+    keel::Array<keel::f64> out(v.numel(), mr);
+    v.copyAsDouble(out.as_mut_ref());
     return out;
 }
 
 keel::Array<keel::c64> toComplexVec(const Value &v, keel::Allocator *mr) {
-    const keel::usize k = v.numel();
-    keel::Array<keel::c64> out(k, keel::c64(0.0, 0.0), mr);
-    if (v.type() == ValueType::COMPLEX) {
-        const keel::c64 *src = v.complexData();
-        for (keel::usize i = 0; i < k; ++i) out[i] = src[i];
-    } else {
-        for (keel::usize i = 0; i < k; ++i) out[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
+    keel::Array<keel::c64> out(v.numel(), mr);
+    v.copyAsComplex(out.as_mut_ref());
     return out;
 }
 
