@@ -7,8 +7,6 @@
 #include <keel/complex.h>
 #include <stem/control.h>
 
-#include <numkit/builtin/polyfun.hpp>
-
 namespace numkit::control {
 
 namespace {
@@ -108,8 +106,8 @@ void tf2zp(const Value &num, const Value &den,
     checkTf2zp(num, den, numV, denV, mr);
 
     const keel::f64 k = numV.empty() ? 0.0 : numV[0] / denV[0];
-    Value zRoots = numkit::builtin::roots(num, mr);
-    Value pRoots = numkit::builtin::roots(den, mr);
+    Value zRoots = detail::polyRoots(num, mr);
+    Value pRoots = detail::polyRoots(den, mr);
 
     if (outs.size() >= 1u) outs[0] = keel::move(zRoots);
     if (outs.size() >= 2u) outs[1] = keel::move(pRoots);
@@ -119,8 +117,8 @@ void tf2zp(const Value &num, const Value &den,
 void zp2tf(const Value &z, const Value &p, const Value &k,
            keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    Value den = numkit::builtin::poly(p, mr);
-    Value num = numkit::builtin::poly(z, mr);
+    Value den = detail::polyFromRoots(p, mr);
+    Value num = detail::polyFromRoots(z, mr);
 
     if (num.numel() == 0u) {
         num = Value::matrix(1u, 1u, ValueType::DOUBLE, mr);
@@ -128,7 +126,7 @@ void zp2tf(const Value &z, const Value &p, const Value &k,
     }
 
     const keel::f64 kVal = k.toScalar();
-    num = ops::scaleRealOrComplexRow(num, kVal, mr);
+    num = sys::scaleRealOrComplexRow(num, kVal, mr);
 
     if (outs.size() >= 1u) outs[0] = keel::move(num);
     if (outs.size() >= 2u) outs[1] = keel::move(den);

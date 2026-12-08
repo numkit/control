@@ -18,12 +18,9 @@ include(FetchContent)
 set(_numkit_prebuilt_dir "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build")
 find_library(_numkit_lib_value NAMES numkit_value PATHS "${_numkit_prebuilt_dir}/_deps/numkit_value" "${_numkit_prebuilt_dir}/_deps/numkit_value/Release" NO_DEFAULT_PATH)
 find_library(_numkit_lib_sys   NAMES numkit_sys   PATHS "${_numkit_prebuilt_dir}/_deps/numkit_sys"   "${_numkit_prebuilt_dir}/_deps/numkit_sys/Release"   NO_DEFAULT_PATH)
-find_library(_numkit_lib_ops   NAMES numkit_ops   PATHS "${_numkit_prebuilt_dir}/_deps/numkit_ops"   "${_numkit_prebuilt_dir}/_deps/numkit_ops/Release"   NO_DEFAULT_PATH)
-find_library(_numkit_lib_hwy   NAMES hwy          PATHS "${_numkit_prebuilt_dir}/_deps/highway-build" "${_numkit_prebuilt_dir}/_deps/highway-build/Release" NO_DEFAULT_PATH)
 
-if(NOT TARGET numkit_value AND _numkit_lib_value AND _numkit_lib_sys AND _numkit_lib_ops AND _numkit_lib_hwy AND EXISTS "${_numkit_prebuilt_dir}/_deps/highway-src/hwy/highway.h")
+if(NOT TARGET numkit_value AND _numkit_lib_value AND _numkit_lib_sys)
     message(STATUS "Using prebuilt foundation libraries from ${_numkit_prebuilt_dir}")
-    find_package(Threads REQUIRED)
     add_library(numkit_value STATIC IMPORTED GLOBAL)
     set_target_properties(numkit_value PROPERTIES
         IMPORTED_LOCATION "${_numkit_lib_value}"
@@ -38,21 +35,6 @@ if(NOT TARGET numkit_value AND _numkit_lib_value AND _numkit_lib_sys AND _numkit
         INTERFACE_LINK_LIBRARIES "numkit_value"
     )
     add_library(numkit::sys ALIAS numkit_sys)
-
-    add_library(hwy STATIC IMPORTED GLOBAL)
-    set_target_properties(hwy PROPERTIES
-        IMPORTED_LOCATION "${_numkit_lib_hwy}"
-        INTERFACE_INCLUDE_DIRECTORIES "${_numkit_prebuilt_dir}/_deps/highway-src"
-    )
-
-    add_library(numkit_ops STATIC IMPORTED GLOBAL)
-    set_target_properties(numkit_ops PROPERTIES
-        IMPORTED_LOCATION "${_numkit_lib_ops}"
-        INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../ops/include"
-        INTERFACE_COMPILE_DEFINITIONS "NUMKIT_WITH_SIMD=1;NUMKIT_WITH_THREADS=1"
-        INTERFACE_LINK_LIBRARIES "numkit_value;hwy;Threads::Threads"
-    )
-    add_library(numkit::ops ALIAS numkit_ops)
 endif()
 
 # Dependency: numkit/value
@@ -92,21 +74,6 @@ if(NOT TARGET numkit_sys)
     endif()
 endif()
 
-# Dependency: numkit/ops
-if(NOT TARGET numkit_ops)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../ops/CMakeLists.txt")
-        message(STATUS "Using local numkit/ops from ${CMAKE_CURRENT_SOURCE_DIR}/../ops")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ops" _deps/numkit_ops)
-    else()
-        FetchContent_Declare(
-            numkit_ops
-            GIT_REPOSITORY https://github.com/numkit/ops.git
-            GIT_TAG main
-        )
-        FetchContent_MakeAvailable(numkit_ops)
-    endif()
-endif()
-
 # Dependency: stem::control (zero-STL control-systems numerical kernels)
 if(NOT TARGET stem::control)
     find_package(stem_control QUIET CONFIG)
@@ -129,6 +96,30 @@ if(NOT TARGET stem::control)
         GIT_TAG        4b4f452da48bd48f3fae5c7a0d654d45f5748cf0
     )
     FetchContent_MakeAvailable(stem_control)
+endif()
+
+# Dependency: stem::poly (zero-STL polynomial numerical kernels)
+if(NOT TARGET stem::poly)
+    find_package(stem_poly QUIET CONFIG)
+    if(TARGET stem::stem_poly AND NOT TARGET stem::poly)
+        add_library(stem::poly ALIAS stem::stem_poly)
+    endif()
+endif()
+if(NOT TARGET stem::poly)
+    set(STEM_POLY_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_POLY)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/poly/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_POLY "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/poly" CACHE PATH "Local stem_poly checkout")
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/poly/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_POLY "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/poly" CACHE PATH "Local stem_poly checkout")
+        endif()
+    endif()
+    FetchContent_Declare(
+        stem_poly
+        GIT_REPOSITORY https://github.com/stemcpp/poly.git
+        GIT_TAG        baa9dd7b12b59503730b9d66ec938ab20d4c91c1
+    )
+    FetchContent_MakeAvailable(stem_poly)
 endif()
 
 set(CONTROL_SOURCES
@@ -164,8 +155,8 @@ target_include_directories(numkit_control
 )
 
 target_link_libraries(numkit_control
-    PUBLIC numkit_value numkit_sys numkit_ops numkit_value_c
-    PRIVATE stem::control
+    PUBLIC numkit_value numkit_sys numkit_value_c
+    PRIVATE stem::control stem::poly
 )
 if(APPLE)
     set_target_properties(numkit_control PROPERTIES
@@ -197,7 +188,7 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             set_target_properties(numkit PROPERTIES
                 IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/Release/numkit.lib"
                 INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/include"
-                INTERFACE_LINK_LIBRARIES "numkit_value;numkit_sys;numkit_ops"
+                INTERFACE_LINK_LIBRARIES "numkit_value;numkit_sys"
             )
         else()
             set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)

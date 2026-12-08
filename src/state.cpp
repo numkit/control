@@ -8,8 +8,6 @@
 #include <keel/vmath.h>
 #include <stem/control.h>
 
-#include <numkit/builtin/polyfun.hpp>
-
 namespace numkit::control {
 
 namespace {
@@ -281,7 +279,7 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
     const Value pNorm = pv.isComplex()
         ? Value::fromCol(pv.toComplexArray(mr).as_ref(), mr)
         : Value::fromCol(pv.toDoubleArray(mr).as_ref(), mr);
-    const Value coeffs = numkit::builtin::poly(pNorm, mr);
+    const Value coeffs = detail::polyFromRoots(pNorm, mr);
     const auto c = coeffs.toDoubleArray(mr);
     if (c.size() != n + 1u)
         throw Error("acker: poly(p) returned unexpected length", 0, 0, "acker", "", "numkit:acker:poly");

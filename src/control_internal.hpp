@@ -2,16 +2,20 @@
 // Never part of the public <numkit/control.hpp> API.
 #pragma once
 
+#include <keel/arena.h>
 #include <keel/array.h>
+#include <keel/complex.h>
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/smart_ptr.h>
 #include <keel/string.h>
+#include <keel/vmath.h>
+#include <stem/poly.h>
 
 #include <numkit/control.hpp>
-#include <numkit/ops/coercions.hpp>
+#include <numkit/sys/coercions.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
@@ -271,6 +275,33 @@ extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
     }
     throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
                 0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+}
+
+inline Value polyRoots(const Value &p, keel::Allocator *mr)
+{
+    if (!p.dims().isVector() && !p.isScalar() && !p.isEmpty())
+        throw Error("roots: argument must be a vector", 0, 0, "roots", "", "numkit:roots:notVector");
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const bool isCplx = (p.type() == ValueType::COMPLEX);
+    auto rsRes = isCplx
+        ? stem::poly::roots(keel::ArrayRef<keel::c64>(p.complexData(), p.numel()), scratch.allocator())
+        : stem::poly::roots(p.viewDouble(scratch), scratch.allocator());
+    if (!rsRes.is_ok())
+        throw Error("roots: input must not contain NaN or Inf", 0, 0, "roots", "", "numkit:roots:nonFinite");
+    const keel::usize k = rsRes->size();
+    if (!isCplx && !stem::poly::has_significant_imag(rsRes->as_ref())) {
+        Value out = Value::matrixUninit(k, 1u, ValueType::DOUBLE, mr);
+        if (k > 0u) keel::vmath::real(rsRes->data(), out.doubleDataMut(), k);
+        return out;
+    }
+    return Value::fromCol(rsRes->as_ref(), mr);
+}
+
+inline Value polyFromRoots(const Value &r, keel::Allocator *mr)
+{
+    if (r.isEmpty()) return Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    return Value::fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
 }
 
 BuiltinClass makeTfBuiltinClass();

@@ -5,8 +5,6 @@
 #include <keel/algo.h>
 #include <stem/control.h>
 
-#include <numkit/builtin/polyfun.hpp>
-
 namespace numkit::control {
 
 namespace {
@@ -35,8 +33,8 @@ Value packDiscretized(keel::ArrayRef<keel::f64> ad, keel::ArrayRef<keel::f64> bd
     if (origKind == "tf")
         return tf(numV, denV, Value::scalar(ts, mr), {}, mr);
     if (origKind == "zpk") {
-        Value zv = numkit::builtin::roots(numV, mr);
-        Value pv = numkit::builtin::roots(denV, mr);
+        Value zv = detail::polyRoots(numV, mr);
+        Value pv = detail::polyRoots(denV, mr);
         const auto numArr = numV.toDoubleArray(mr);
         const auto denArr = denV.toDoubleArray(mr);
         const auto numTrim = stem::control::poly_strip_leading(numArr.as_ref());

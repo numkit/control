@@ -83,7 +83,7 @@ void validateSs2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts,
         throw Error("ss2ss: input must be an ss model", 0, 0, "ss2ss", "", "numkit:ss2ss:kind");
     detail::requireCoercibleMatrix(t, "ss2ss", "T", 2);
     detail::requireNonIntegerMatrix(t, "ss2ss", "T", 2);
-    tcOut = ops::toDoubleMatrixWithStringCodes(t, mr);
+    tcOut = sys::toDoubleMatrixWithStringCodes(t, mr);
     const Value &s = detail::ltiStruct(sys);
     const Value &av = s.field("A");
     const keel::usize n = av.dims().rows();

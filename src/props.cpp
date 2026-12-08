@@ -6,7 +6,6 @@
 #include <keel/complex.h>
 #include <stem/control.h>
 
-#include <numkit/builtin/polyfun.hpp>
 #include <numkit/sys/plugin.hpp>
 
 namespace numkit::control {
@@ -31,17 +30,17 @@ Value polesOf(const Value &sys, keel::Allocator *mr)
 {
     const Value &d = detail::ltiStruct(sys);
     if (detail::isLtiKind(sys, "tf"))
-        return numkit::builtin::roots(d.field("den"), mr);
+        return detail::polyRoots(d.field("den"), mr);
     if (detail::isLtiKind(sys, "zpk"))
         return d.field("p");
     if (detail::isLtiKind(sys, "ss")) {
         const auto cp = charPoly(d.field("A"), mr);
-        return numkit::builtin::roots(Value::fromRow(cp.as_ref(), mr), mr);
+        return detail::polyRoots(Value::fromRow(cp.as_ref(), mr), mr);
     }
     if ((sys.isNumeric() || sys.isComplex()) && !sys.isObject()
         && sys.dims().rows() == sys.dims().cols()) {
         const auto cp = charPoly(sys, mr);
-        return numkit::builtin::roots(Value::fromRow(cp.as_ref(), mr), mr);
+        return detail::polyRoots(Value::fromRow(cp.as_ref(), mr), mr);
     }
     throw Error("expected an LTI model (tf/zpk/ss)", 0, 0, "lti", "", "numkit:lti:kind");
 }
@@ -50,7 +49,7 @@ Value zerosOf(const Value &sys, keel::Allocator *mr)
 {
     const Value &d = detail::ltiStruct(sys);
     if (detail::isLtiKind(sys, "tf"))
-        return numkit::builtin::roots(d.field("num"), mr);
+        return detail::polyRoots(d.field("num"), mr);
     if (detail::isLtiKind(sys, "zpk"))
         return d.field("z");
     if (detail::isLtiKind(sys, "ss")) {
@@ -63,7 +62,7 @@ Value zerosOf(const Value &sys, keel::Allocator *mr)
                         0, 0, "zero", "", "numkit:zero:miso");
         }
         auto [num, den] = ss2tf<2>(av, bv, cv, dv, Value(), mr);
-        return numkit::builtin::roots(num, mr);
+        return detail::polyRoots(num, mr);
     }
     throw Error("expected an LTI struct (tf/zpk/ss)", 0, 0, "lti", "", "numkit:lti:kind");
 }
