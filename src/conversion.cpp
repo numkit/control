@@ -84,7 +84,7 @@ keel::f64 parseMinrealInputs(const Value &sys, const Value &tolVal, keel::ArrayR
                         0, 0, "minreal", "", "numkit:minreal:tol");
         tol = tolVal.toComplexScalar().real();
     }
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
     if (k != "tf" && k != "zpk" && k != "ss")
         throw Error("minreal: expected an LTI model (tf / zpk / ss)",
                     0, 0, "minreal", "", "numkit:minreal:kind");
@@ -205,7 +205,7 @@ Value minreal(const Value &sys, const Value &tolVal,
 {
     const keel::f64 tol = parseMinrealInputs(sys, tolVal, opts);
     const Value &d = detail::ltiStruct(sys);
-    const keel::String kind = detail::ltiKindOf(sys);
+    const keel::StringRef kind = detail::ltiKindOf(sys);
     if (kind == "tf") {
         auto [n2, d2] = cancelTf(d.field("num"), d.field("den"), tol, mr);
         Value s = detail::taggedLtiStruct("tf", detail::ltiSampleTime(sys), mr);

@@ -55,21 +55,21 @@ Value colVec(const Value &v, keel::Allocator *mr)
 
 void validateTfdata(const Value &sys)
 {
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
     if (k != "tf" && k != "zpk" && k != "ss")
         throw Error("tfdata: input must be tf / zpk / ss", 0, 0, "tfdata", "", "numkit:tfdata:kind");
 }
 
 void validateZpkdata(const Value &sys)
 {
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
     if (k != "zpk" && k != "tf" && k != "ss")
         throw Error("zpkdata: input must be tf / zpk / ss", 0, 0, "zpkdata", "", "numkit:zpkdata:kind");
 }
 
 void validateSsdata(const Value &sys)
 {
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
     if (k != "ss" && k != "tf" && k != "zpk")
         throw Error("ssdata: input must be tf / zpk / ss", 0, 0, "ssdata", "", "numkit:ssdata:kind");
 }
@@ -100,7 +100,7 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
     validateTfdata(sys);
     const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
 
     Value num, den;
     if (k == "tf") {
@@ -176,7 +176,7 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
     validateZpkdata(sys);
     const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
-    const keel::String kind = detail::ltiKindOf(sys);
+    const keel::StringRef kind = detail::ltiKindOf(sys);
     Value z, p, k;
     if (kind == "zpk") {
         z = colVec(s.field("z"), mr);
@@ -205,7 +205,7 @@ void ssdata(const Value &sys, keel::ArrayRef<Value> opts,
     (void)opts;
     validateSsdata(sys);
     const Value &s = detail::ltiStruct(sys);
-    const keel::String kind = detail::ltiKindOf(sys);
+    const keel::StringRef kind = detail::ltiKindOf(sys);
     Value a, b, c, d;
     if (kind == "ss") {
         a = s.field("A");

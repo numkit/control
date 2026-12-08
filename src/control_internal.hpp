@@ -90,17 +90,17 @@ inline keel::f64 ltiSampleTime(const Value &v, keel::f64 defaultTs = 0.0)
     return 0.0;
 }
 
-inline keel::String ltiKindOf(const Value &v)
+inline keel::StringRef ltiKindOf(const Value &v) noexcept
 {
     if (!isLtiModel(v))
-        return keel::String{};
+        return keel::StringRef{};
     const Value &d = ltiStruct(v);
     if (!d.hasField("kind"))
-        return keel::String{};
+        return keel::StringRef{};
     const Value &kf = d.field("kind");
     if (!kf.isText())
-        return keel::String{};
-    return kf.toString();
+        return keel::StringRef{};
+    return kf.asStringRef();
 }
 
 inline bool isLtiKind(const Value &v, keel::StringRef want)
@@ -145,7 +145,7 @@ inline void requireNonIntegerMatrix(const Value &v, keel::StringRef fn,
 inline void requireLtiModel(const Value &sys, keel::StringRef fn,
                             bool acceptFrD = false)
 {
-    const keel::String k = ltiKindOf(sys);
+    const keel::StringRef k = ltiKindOf(sys);
     if (k == "tf" || k == "zpk" || k == "ss" || (acceptFrD && k == "frd"))
         return;
     keel::String msg = keel::format("{}: input 1 (sys) must be an LTI model struct (tf/zpk/ss", fn);
@@ -163,37 +163,41 @@ inline void requireLtiModel(const Value &sys, keel::StringRef fn,
                 keel::format("numkit:{}:inputType", fn));
 }
 
+namespace count_detail {
+
+template <typename... Fixed>
+inline keel::usize countFixed(const Fixed &... fixed) noexcept
+{
+    const Value *arr[] = {&fixed...};
+    for (keel::usize i = sizeof...(Fixed); i-- > 0u;) {
+        if (!arr[i]->isUnset()) return i + 1u;
+    }
+    return 0u;
+}
+
+} // namespace count_detail
+
 inline keel::usize countTotalArgs(const Value &a0, keel::ArrayRef<Value> opts) noexcept
 {
-    if (!opts.empty()) return 1u + opts.size();
-    return a0.isUnset() ? 0u : 1u;
+    return opts.empty() ? count_detail::countFixed(a0) : 1u + opts.size();
 }
 
 inline keel::usize countTotalArgs(const Value &a0, const Value &a1,
                                   keel::ArrayRef<Value> opts) noexcept
 {
-    if (!opts.empty()) return 2u + opts.size();
-    if (!a1.isUnset()) return 2u;
-    return a0.isUnset() ? 0u : 1u;
+    return opts.empty() ? count_detail::countFixed(a0, a1) : 2u + opts.size();
 }
 
 inline keel::usize countTotalArgs(const Value &a0, const Value &a1, const Value &a2,
                                   keel::ArrayRef<Value> opts) noexcept
 {
-    if (!opts.empty()) return 3u + opts.size();
-    if (!a2.isUnset()) return 3u;
-    if (!a1.isUnset()) return 2u;
-    return a0.isUnset() ? 0u : 1u;
+    return opts.empty() ? count_detail::countFixed(a0, a1, a2) : 3u + opts.size();
 }
 
 inline keel::usize countTotalArgs(const Value &a0, const Value &a1, const Value &a2,
                                   const Value &a3, keel::ArrayRef<Value> opts) noexcept
 {
-    if (!opts.empty()) return 4u + opts.size();
-    if (!a3.isUnset()) return 4u;
-    if (!a2.isUnset()) return 3u;
-    if (!a1.isUnset()) return 2u;
-    return a0.isUnset() ? 0u : 1u;
+    return opts.empty() ? count_detail::countFixed(a0, a1, a2, a3) : 4u + opts.size();
 }
 
 struct SisoSsData
@@ -213,7 +217,7 @@ inline SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocato
                     0, 0, fn, "", keel::format("numkit:{}:kind", fn));
     }
     const Value &d = ltiStruct(sys);
-    const keel::String k = ltiKindOf(sys);
+    const keel::StringRef k = ltiKindOf(sys);
     Value av, bv, cv, dv;
     if (k == "ss") {
         av = d.field("A");
@@ -252,7 +256,7 @@ extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
 {
     if (isLtiModel(sys)) {
         const Value &d = ltiStruct(sys);
-        const keel::String k = ltiKindOf(sys);
+        const keel::StringRef k = ltiKindOf(sys);
         if (k == "tf")
             return {d.field("num").toDoubleArray(mr), d.field("den").toDoubleArray(mr)};
         if (k == "zpk") {

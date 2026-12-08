@@ -236,8 +236,8 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
                 dd = dOut[0];
             }
         }
-        const keel::String k = detail::ltiKindOf(sys);
-        const keel::StringRef origKind = !k.empty() ? k.as_ref() : keel::StringRef("ss");
+        const keel::StringRef k = detail::ltiKindOf(sys);
+        const keel::StringRef origKind = !k.empty() ? k : keel::StringRef("ss");
         res = packDiscretized(ad.as_ref(), bd.as_ref(), cd.as_ref(), dd, s.n, ts, origKind, mr);
     }
 
@@ -256,8 +256,8 @@ Value d2c(const Value &sys, const Value &methodVal, const Value &opt, keel::Allo
     validateD2c(sys, method.as_ref());
     const detail::SisoSsData s = detail::extractSisoSs(sys, "d2c", mr);
     const bool isZoh = method.empty() || method == "zoh";
-    const keel::String k = detail::ltiKindOf(sys);
-    const keel::StringRef origKind = !k.empty() ? k.as_ref() : keel::StringRef("ss");
+    const keel::StringRef k = detail::ltiKindOf(sys);
+    const keel::StringRef origKind = !k.empty() ? k : keel::StringRef("ss");
 
     if (s.n == 0u)
         return packDiscretized({}, {}, {}, s.d, 0u, 0.0, origKind, mr);

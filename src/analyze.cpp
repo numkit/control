@@ -13,7 +13,7 @@ namespace {
 
 void validateMarginSys(const Value &sys)
 {
-    const keel::String k = detail::ltiKindOf(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
     if (k == "tf" || k == "zpk" || k == "ss") return;
     throw Error("control freq: expected an LTI model (tf/zpk/ss)", 0, 0, "freq", "", "numkit:control:kind");
 }
@@ -21,7 +21,7 @@ void validateMarginSys(const Value &sys)
 void validateStepinfoSys(const Value &sys)
 {
     if (detail::isLtiModel(sys)) {
-        const keel::String k = detail::ltiKindOf(sys);
+        const keel::StringRef k = detail::ltiKindOf(sys);
         if (k == "tf" || k == "zpk" || k == "ss") return;
         throw Error(keel::format("step: input 1 (sys) has unknown LTI kind '{}'", k),
                     0, 0, "step", "", "numkit:step:kind");
