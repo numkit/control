@@ -337,7 +337,7 @@ void lsim(const Value &sys, const Value &u, const Value &t, const Value &x0,
     }
 
     const Value tGrid = buildLsimTimeGrid(sys, u, t, mr);
-    const Value x0Val = (!x0.isUnset() && !x0.isChar() && !x0.isString()) ? x0 : Value::Empty;
+    const Value x0Val = (!x0.isUnset() && !x0.isText()) ? x0 : Value::Empty;
     Value xOut;
     Value y = runLsimCore(sys, u, tGrid, x0Val,
                           outs.size() >= 3u ? &xOut : nullptr, mr);

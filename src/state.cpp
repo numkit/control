@@ -51,20 +51,6 @@ StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocato
                 0, 0, fn, "", keel::format("numkit:{}:kind", fn));
 }
 
-Value realMatrixFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::f64> v, keel::Allocator *mr)
-{
-    Value m = Value::matrix(r, c, ValueType::DOUBLE, mr);
-    if (!v.empty()) keel::mem_copy(m.doubleDataMut(), v.data(), v.size() * sizeof(keel::f64));
-    return m;
-}
-
-Value complexMatrixFromVec(keel::usize r, keel::usize c, keel::ArrayRef<keel::c64> v, keel::Allocator *mr)
-{
-    Value m = Value::matrix(r, c, ValueType::COMPLEX, mr);
-    if (!v.empty()) keel::mem_copy(m.complexDataMut(), v.data(), v.size() * sizeof(keel::c64));
-    return m;
-}
-
 void verifyPairMatrices(const Value &a, const Value &x, const char *fn,
                         const char *xName, keel::i32 xNum)
 {
@@ -76,7 +62,7 @@ void verifyPairMatrices(const Value &a, const Value &x, const char *fn,
 
 char parseGramType(const Value &type)
 {
-    if (!type.isChar() && !type.isString()) {
+    if (!type.isText()) {
         throw Error(keel::format("gram: input 2 (type) must be 'c' (controllability) or 'o' (observability), as char or string (got a {} {} array).",
                                  type.shapeString(), mtypeName(type.type())),
                     0, 0, "gram", "", "numkit:gram:type");
@@ -123,7 +109,7 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(b.as_ref(), n, m),
             keel::MutMatRef<keel::c64>(co.as_mut_ref(), n, n * m), mr);
-        return complexMatrixFromVec(n, n * m, co.as_ref(), mr);
+        return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
@@ -133,7 +119,7 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(b.as_ref(), n, m),
         keel::MutMatRef<keel::f64>(co.as_mut_ref(), n, n * m), mr);
-    return realMatrixFromVec(n, n * m, co.as_ref(), mr);
+    return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
@@ -159,7 +145,7 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(c.as_ref(), p, n),
             keel::MutMatRef<keel::c64>(ob.as_mut_ref(), n * p, n), mr);
-        return complexMatrixFromVec(n * p, n, ob.as_ref(), mr);
+        return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
@@ -169,17 +155,7 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(c.as_ref(), p, n),
         keel::MutMatRef<keel::f64>(ob.as_mut_ref(), n * p, n), mr);
-    return realMatrixFromVec(n * p, n, ob.as_ref(), mr);
-}
-
-Value rowFromRealVec(keel::ArrayRef<keel::f64> v, bool asSingle, keel::Allocator *mr)
-{
-    if (asSingle) {
-        Value r = Value::forDimsUninit(Dims(1u, v.size()), ValueType::SINGLE, mr);
-        if (!v.empty()) keel::vmath::convert(v.data(), r.singleDataMut(), v.size());
-        return r;
-    }
-    return Value::fromRow(v, mr);
+    return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::DOUBLE, mr);
 }
 
 void verifyAckerInputs(const Value &av, const Value &bv, const Value &pv)
@@ -251,7 +227,7 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
             keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
     }
     raiseLyapError(discrete, st);
-    return realMatrixFromVec(n, n, w.as_ref(), mr);
+    return Value::fromBuffer(Dims(n, n), w.as_ref(), ValueType::DOUBLE, mr);
 }
 
 void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
@@ -291,8 +267,8 @@ void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
     }
     raiseLyapError(discrete, st);
 
-    if (outs.size() >= 1u) outs[0] = realMatrixFromVec(p, p, pOut.as_ref(), mr);
-    if (outs.size() >= 2u) outs[1] = realMatrixFromVec(n, n, qOut.as_ref(), mr);
+    if (outs.size() >= 1u) outs[0] = Value::fromBuffer(Dims(p, p), pOut.as_ref(), ValueType::DOUBLE, mr);
+    if (outs.size() >= 2u) outs[1] = Value::fromBuffer(Dims(n, n), qOut.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *mr)
@@ -337,7 +313,8 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
         throw Error("acker: controllability matrix is singular (system is uncontrollable)",
                     0, 0, "acker", "", "numkit:acker:singular");
     }
-    return rowFromRealVec(k.as_ref(), wantSingle, mr);
+    return Value::fromBuffer(Dims(1u, k.size()), k.as_ref(),
+                             wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 }
 
 Value place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr)

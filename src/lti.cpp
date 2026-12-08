@@ -157,7 +157,7 @@ keel::f64 scalarTsOr(const Value &ts, keel::f64 fallback)
 bool tryLtiVariable(const Value &first, const Value &second, const Value &third,
                     bool allowDelayVar, keel::String &varOut, keel::f64 &tsOut)
 {
-    if (!third.isUnset() || (!first.isChar() && !first.isString()))
+    if (!third.isUnset() || !first.isText())
         return false;
     varOut = first.toString();
     const bool isBaseVar = (varOut == "s" || varOut == "p" || varOut == "z" || varOut == "q");

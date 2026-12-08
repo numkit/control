@@ -42,12 +42,6 @@ inline bool isLtiClassName(keel::StringRef cls) noexcept
     return cls == "tf" || cls == "ss" || cls == "zpk" || cls == "frd";
 }
 
-inline bool isLtiObject(const Value &v) noexcept
-{
-    return v.isObject() && v.objectCount() == 1u
-           && isLtiClassName(v.objectClassNameRef());
-}
-
 inline Value wrapLtiObject(keel::StringRef clsName, Value structData, keel::Allocator *mr = nullptr)
 {
     keel::Allocator *a = mr ? mr : keel::default_allocator();
@@ -104,7 +98,7 @@ inline keel::String ltiKindOf(const Value &v)
     if (!d.hasField("kind"))
         return keel::String{};
     const Value &kf = d.field("kind");
-    if (!kf.isChar() && !kf.isString())
+    if (!kf.isText())
         return keel::String{};
     return kf.toString();
 }
@@ -124,12 +118,9 @@ inline Value taggedLtiStruct(const char *kind, keel::f64 ts, keel::Allocator *mr
 
 inline Value defaultDemoSys(keel::Allocator *mr)
 {
-    Value num = Value::scalar(1.0, mr);
-    Value den = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
-    den.doubleDataMut()[0] = 1.0;
-    den.doubleDataMut()[1] = 1.0;
-    den.doubleDataMut()[2] = 1.0;
-    return tf(num, den, Value::scalar(0.0, mr), {}, mr);
+    static constexpr keel::f64 kDen[3] = {1.0, 1.0, 1.0};
+    return tf(Value::scalar(1.0, mr), Value::fromRow(keel::ArrayRef<keel::f64>(kDen, 3u), mr),
+              Value::scalar(0.0, mr), {}, mr);
 }
 
 inline void requireCoercibleMatrix(const Value &v, keel::StringRef fn,

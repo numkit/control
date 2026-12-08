@@ -14,7 +14,7 @@ namespace {
 keel::String parseMethodString(const Value &v)
 {
     if (v.isUnset() || v.isEmpty()) return {};
-    if (!v.isChar() && !v.isString())
+    if (!v.isText())
         throw Error("control discretize: expected a string method",
                     0, 0, "discretize", "", "numkit:discretize:type");
     return v.toString();

@@ -15,7 +15,7 @@ bool parseWantVector(keel::ArrayRef<Value> opts)
 {
     if (opts.empty()) return false;
     const Value &v = opts[0];
-    if (!v.isChar() && !v.isString()) return false;
+    if (!v.isText()) return false;
     keel::String s = v.toString();
     s.to_ascii_lower_in_place();
     return s == "v" || s == "vector";
