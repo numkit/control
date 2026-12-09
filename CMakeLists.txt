@@ -117,7 +117,7 @@ if(NOT TARGET stem::poly)
     FetchContent_Declare(
         stem_poly
         GIT_REPOSITORY https://github.com/stemcpp/poly.git
-        GIT_TAG        baa9dd7b12b59503730b9d66ec938ab20d4c91c1
+        GIT_TAG        197b4dbfc9a48d4afd747082595060202f8482b7
     )
     FetchContent_MakeAvailable(stem_poly)
 endif()
