@@ -34,6 +34,7 @@ bool isHinfScalarInput(const Value &sys)
     const ValueType t = sys.type();
     const bool numericScalar = sys.numel() == 1u
         && (t == ValueType::DOUBLE || t == ValueType::COMPLEX
+            || t == ValueType::COMPLEX_SINGLE
             || t == ValueType::SINGLE || t == ValueType::LOGICAL
             || isIntegerType(t));
     if (numericScalar) return true;

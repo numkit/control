@@ -12,8 +12,10 @@ namespace {
 Value rowVec(const Value &v, keel::Allocator *mr)
 {
     const keel::usize n = v.numel();
-    if (v.type() == ValueType::COMPLEX)
-        return Value::fromRow(keel::ArrayRef<keel::c64>(v.complexData(), n), mr);
+    if (v.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        return Value::fromRow(v.viewComplex(scratch), mr);
+    }
     Value r = Value::forDimsUninit(Dims(1u, n), ValueType::DOUBLE, mr);
     v.copyAsDouble(r.doubleDataMut());
     return r;
@@ -34,7 +36,7 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                     0, 0, fn, "", keel::format("numkit:{}:{}", fn, argName));
     if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
         return u;
-    const bool numericCoercible = (t == ValueType::SINGLE || isIntegerType(t));
+    const bool numericCoercible = (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t));
     if (numericCoercible || (broadNum && (t == ValueType::LOGICAL
                                           || t == ValueType::CHAR
                                           || t == ValueType::STRING)))
@@ -86,7 +88,7 @@ Value ssMatArg(const Value &m, const char *fn, const char *argName, keel::Alloca
     const ValueType t = m.type();
     if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
         return m;
-    if (t == ValueType::SINGLE || isIntegerType(t))
+    if (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t))
         return sys::toDoubleMatrixWithStringCodes(m, mr);
     throw Error(keel::format("{}: input ({}) must be a numeric or complex matrix (got a {} {} array).",
                              fn, argName, m.shapeString(), mtypeName(t)),
@@ -97,7 +99,7 @@ Value expandScalarBlock(const Value &m, keel::usize r, keel::usize c, keel::Allo
 {
     if (m.numel() != 1u || (r == 1u && c == 1u) || r == 0u || c == 0u)
         return m;
-    if (m.type() == ValueType::COMPLEX) {
+    if (m.isComplex()) {
         Value out = Value::matrixUninit(r, c, ValueType::COMPLEX, mr);
         keel::fill_n(out.complexDataMut(), r * c, m.toComplexScalar());
         return out;
@@ -138,9 +140,9 @@ Value copyNumericMat(const Value &m, keel::Allocator *mr)
 {
     const keel::usize r = m.dims().rows();
     const keel::usize c = m.dims().cols();
-    if (m.type() == ValueType::COMPLEX) {
+    if (m.isComplex()) {
         Value out = Value::forDimsUninit(Dims(r, c), ValueType::COMPLEX, mr);
-        keel::copy_n(m.complexData(), r * c, out.complexDataMut());
+        m.copyAsComplex(out.complexDataMut());
         return out;
     }
     Value out = Value::forDimsUninit(Dims(r, c), ValueType::DOUBLE, mr);
@@ -340,8 +342,9 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
                     0, 0, "frd", "", "numkit:frd:size");
     Value s = detail::taggedLtiStruct("frd", scalarTsOr(ts, 0.0), mr);
     const keel::usize n = frequency.numel();
-    if (response.type() == ValueType::COMPLEX) {
-        s.field("resp") = Value::fromCol(keel::ArrayRef<keel::c64>(response.complexData(), n), mr);
+    if (response.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        s.field("resp") = Value::fromCol(response.viewComplex(scratch), mr);
     } else {
         Value rv = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
         response.copyAsDouble(rv.doubleDataMut());

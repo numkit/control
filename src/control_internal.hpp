@@ -282,9 +282,9 @@ inline Value polyRoots(const Value &p, keel::Allocator *mr)
     if (!p.dims().isVector() && !p.isScalar() && !p.isEmpty())
         throw Error("roots: argument must be a vector", 0, 0, "roots", "", "numkit:roots:notVector");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const bool isCplx = (p.type() == ValueType::COMPLEX);
+    const bool isCplx = p.isComplex();
     auto rsRes = isCplx
-        ? stem::poly::roots(keel::ArrayRef<keel::c64>(p.complexData(), p.numel()), scratch.allocator())
+        ? stem::poly::roots(p.viewComplex(scratch), scratch.allocator())
         : stem::poly::roots(p.viewDouble(scratch), scratch.allocator());
     if (!rsRes.is_ok())
         throw Error("roots: input must not contain NaN or Inf", 0, 0, "roots", "", "numkit:roots:nonFinite");

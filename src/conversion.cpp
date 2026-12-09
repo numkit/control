@@ -75,7 +75,7 @@ keel::f64 parseMinrealInputs(const Value &sys, const Value &tolVal, keel::ArrayR
         const ValueType t = tolVal.type();
         const bool numericScalar = tolVal.isScalar()
             && (t == ValueType::DOUBLE || t == ValueType::SINGLE
-                || t == ValueType::COMPLEX || isIntegerType(t));
+                || t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE || isIntegerType(t));
         if (!numericScalar)
             throw Error(keel::format("minreal: input 2 (tol) must be a numeric scalar tolerance (got a {} {} array).",
                                      tolVal.shapeString(), mtypeName(t)),

@@ -25,8 +25,10 @@ Value padToLen(const Value &row, keel::usize targetLen, keel::Allocator *mr)
 {
     const keel::usize n = row.numel();
     if (n >= targetLen) {
-        if (row.type() == ValueType::COMPLEX)
-            return Value::fromRow(keel::ArrayRef<keel::c64>(row.complexData(), n), mr);
+        if (row.isComplex()) {
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            return Value::fromRow(row.viewComplex(scratch), mr);
+        }
         Value r = Value::forDimsUninit(Dims(1u, n), ValueType::DOUBLE, mr);
         row.copyAsDouble(r.doubleDataMut());
         return r;
@@ -46,8 +48,10 @@ Value wrapCell(const Value &v, keel::Allocator *mr)
 Value colVec(const Value &v, keel::Allocator *mr)
 {
     const keel::usize n = v.numel();
-    if (v.type() == ValueType::COMPLEX)
-        return Value::fromCol(keel::ArrayRef<keel::c64>(v.complexData(), n), mr);
+    if (v.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        return Value::fromCol(v.viewComplex(scratch), mr);
+    }
     Value r = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
     v.copyAsDouble(r.doubleDataMut());
     return r;
