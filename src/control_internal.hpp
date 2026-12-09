@@ -15,7 +15,7 @@
 #include <stem/poly.h>
 
 #include <numkit/control.hpp>
-#include <numkit/sys/coercions.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>

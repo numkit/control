@@ -126,7 +126,7 @@ void zp2tf(const Value &z, const Value &p, const Value &k,
     }
 
     const keel::f64 kVal = k.toScalar();
-    num = sys::scaleRealOrComplexRow(num, kVal, mr);
+    num = numkit::scaleRealOrComplexRow(num, kVal, mr);
 
     if (outs.size() >= 1u) outs[0] = keel::move(num);
     if (outs.size() >= 2u) outs[1] = keel::move(den);
