@@ -95,12 +95,12 @@ TEST_P(LtiIntrospectionTest, Frdata)
     EXPECT_DOUBLE_EQ(evalScalar("freq(3)"), 10.0);
 }
 
-// ── rlocus: locus matrix (one column per closed-loop branch) ────────────
+// ── rlocus: locus matrix (one row per closed-loop branch, one col per gain) ─
 TEST_P(LtiIntrospectionTest, Rlocus)
 {
     eval("r = rlocus(tf(1, [1 2 1]));");
-    EXPECT_EQ(static_cast<int>(evalScalar("size(r,2)")), 2);   // 2 branches
-    EXPECT_GT(evalScalar("size(r,1)"), 1.0);                   // multiple gains
+    EXPECT_EQ(static_cast<int>(evalScalar("size(r,1)")), 2);   // 2 branches
+    EXPECT_GT(evalScalar("size(r,2)"), 1.0);                   // multiple gains
 }
 
 TEST_P(LtiIntrospectionTest, ModredRejectsInvalidElimIndices)

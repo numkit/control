@@ -132,6 +132,7 @@ set(CONTROL_SOURCES
     src/lti.cpp
     src/lti_class.cpp
     src/lti_data.cpp
+    src/lti_helpers.cpp
     src/lyapunov.cpp
     src/module.cpp
     src/props.cpp

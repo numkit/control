@@ -6,6 +6,7 @@
 #include <keel/complex.h>
 #include <keel/math.h>
 #include <stem/control.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -18,15 +19,64 @@ void validateMarginSys(const Value &sys)
     throw Error("control freq: expected an LTI model (tf/zpk/ss)", 0, 0, "freq", "", "numkit:control:kind");
 }
 
-void validateStepinfoSys(const Value &sys)
+bool eqIgnoreCase(keel::StringRef a, keel::StringRef b)
 {
-    if (detail::isLtiModel(sys)) {
-        const keel::StringRef k = detail::ltiKindOf(sys);
-        if (k == "tf" || k == "zpk" || k == "ss") return;
-        throw Error(keel::format("step: input 1 (sys) has unknown LTI kind '{}'", k),
-                    0, 0, "step", "", "numkit:step:kind");
+    keel::String la = keel::String::from(a);
+    keel::String lb = keel::String::from(b);
+    la.to_ascii_lower_in_place();
+    lb.to_ascii_lower_in_place();
+    return la == lb;
+}
+
+void parseStepinfoNvPair(const Value &kVal, const Value &vVal, stem::control::StepInfoOptions &siOpts)
+{
+    if (!kVal.isText())
+        throw Error("stepinfo: expected parameter name string", 0, 0, "stepinfo", "", "numkit:stepinfo:nv");
+    const keel::StringRef key = kVal.asStringRef();
+    if (eqIgnoreCase(key, "RiseTimeLimits")) {
+        if (!vVal.isNumeric() || vVal.isComplex() || vVal.numel() != 2u)
+            throw Error("stepinfo: RiseTimeLimits must be a 2-element real vector",
+                        0, 0, "stepinfo", "", "numkit:stepinfo:rtLimits");
+        keel::ArenaTemp s = keel::get_scratch(nullptr);
+        const auto rv = vVal.viewDouble(s);
+        siOpts.rt_low = rv[0];
+        siOpts.rt_high = rv[1];
+    } else if (eqIgnoreCase(key, "SettlingTimeThreshold")) {
+        if (!vVal.isScalar() || !vVal.isNumeric() || vVal.isComplex())
+            throw Error("stepinfo: SettlingTimeThreshold must be a real scalar",
+                        0, 0, "stepinfo", "", "numkit:stepinfo:stThresh");
+        siOpts.settling_threshold = vVal.toScalar();
+    } else {
+        throw Error(keel::format("stepinfo: unknown option '{}'", key),
+                    0, 0, "stepinfo", "", "numkit:stepinfo:option");
     }
-    throw Error("step: input 1 (sys) must be an LTI model (tf/zpk/ss)", 0, 0, "step", "", "numkit:step:kind");
+}
+
+void populateAllMarginStruct(Value &s, keel::usize idx, const stem::control::AllMarginResult &res,
+                             keel::Allocator *mr)
+{
+    s.setField(idx, "GainMargin",  Value::fromRow(res.gain_margin.as_ref(), mr));
+    s.setField(idx, "GMFrequency", Value::fromRow(res.gm_frequency.as_ref(), mr));
+    s.setField(idx, "PhaseMargin", Value::fromRow(res.phase_margin.as_ref(), mr));
+    s.setField(idx, "PMFrequency", Value::fromRow(res.pm_frequency.as_ref(), mr));
+    s.setField(idx, "DelayMargin", Value::fromRow(res.delay_margin.as_ref(), mr));
+    s.setField(idx, "DMFrequency", Value::fromRow(res.dm_frequency.as_ref(), mr));
+    s.setField(idx, "Stable",      Value::logicalScalar(res.stable, mr));
+}
+
+Value buildStepInfoStruct(const stem::control::StepInfo &info, keel::Allocator *mr)
+{
+    Value s = Value::structure(mr);
+    s.field("RiseTime")      = Value::scalar(info.rise_time, mr);
+    s.field("TransientTime") = Value::scalar(info.transient_time, mr);
+    s.field("SettlingTime")  = Value::scalar(info.settling_time, mr);
+    s.field("SettlingMin")   = Value::scalar(info.settling_min, mr);
+    s.field("SettlingMax")   = Value::scalar(info.settling_max, mr);
+    s.field("Overshoot")     = Value::scalar(info.overshoot, mr);
+    s.field("Undershoot")    = Value::scalar(info.undershoot, mr);
+    s.field("Peak")          = Value::scalar(info.peak, mr);
+    s.field("PeakTime")      = Value::scalar(info.peak_time, mr);
+    return s;
 }
 
 bool isHinfScalarInput(const Value &sys)
@@ -51,7 +101,9 @@ Value dcgain(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
     argcheck::checkNargin(detail::countTotalArgs(sys, opts), 1u, 4u, "dcgain");
     validateMarginSys(sys);
-    return evalfr(sys, Value::scalar(0.0, mr), mr);
+    const keel::f64 ts = detail::ltiSampleTime(sys);
+    const bool discrete = (ts > 0.0 || ts == -1.0);
+    return evalfr(sys, Value::scalar(discrete ? 1.0 : 0.0, mr), mr);
 }
 
 void margin(const Value &sysArg, keel::ArrayRef<Value> opts,
@@ -59,16 +111,39 @@ void margin(const Value &sysArg, keel::ArrayRef<Value> opts,
 {
     argcheck::checkNargin(detail::countTotalArgs(sysArg, opts), 0u, 4u, "margin");
     const Value sys = sysArg.isUnset() ? detail::defaultDemoSys(mr) : sysArg;
-    validateMarginSys(sys);
-
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto [magVal, phaseVal, wVal] = bode<3>(sys, Value::matrix(0u, 0u, ValueType::DOUBLE, mr), {}, mr);
-    const auto w = wVal.viewDouble(scratch);
-    const auto mag = magVal.viewDouble(scratch);
-    const auto phase = phaseVal.viewDouble(scratch);
+    stem::control::MarginResult res{};
 
-    const auto resOpt = stem::control::margin_from_bode(w, mag, phase, scratch.allocator());
-    const stem::control::MarginResult res = resOpt.is_ok() ? *resOpt : stem::control::MarginResult{};
+    if (!detail::isLtiModel(sys)) {
+        if (opts.size() < 2u || !sys.isNumeric() || !opts[0].isNumeric() || !opts[1].isNumeric()) {
+            throw Error("margin: expected an LTI model or (mag, phase, w) vectors",
+                        0, 0, "margin", "", "numkit:control:kind");
+        }
+        const auto mag = sys.viewDouble(scratch);
+        const auto ph = opts[0].viewDouble(scratch);
+        const auto w = opts[1].viewDouble(scratch);
+        const auto resOpt = stem::control::margin_from_bode(w, mag, ph, scratch.allocator());
+        if (!resOpt.is_ok()) {
+            throw Error("margin: mag, phase, and w must have equal lengths",
+                        0, 0, "margin", "", "numkit:margin:size");
+        }
+        res = *resOpt;
+    } else {
+        validateMarginSys(sys);
+        const auto io = detail::ltiIoDims(sys);
+        if (io.ny != 1u || io.nu != 1u) {
+            throw Error("margin: only SISO systems are supported",
+                        0, 0, "margin", "", "numkit:margin:mimo");
+        }
+        const auto [num, den] = detail::extractOpenLoopNumDen(sys, "margin", scratch.allocator());
+        const keel::f64 ts = detail::ltiSampleTime(sys);
+        const auto resOpt = stem::control::margin_tf(num.as_ref(), den.as_ref(), ts, scratch.allocator());
+        if (!resOpt.is_ok()) {
+            throw Error("margin: failed to compute stability margins",
+                        0, 0, "margin", "", "numkit:margin:eval");
+        }
+        res = *resOpt;
+    }
 
     if (outs.size() >= 1u) outs[0] = Value::scalar(res.gm, mr);
     if (outs.size() >= 2u) outs[1] = Value::scalar(res.pm, mr);
@@ -79,113 +154,162 @@ void margin(const Value &sysArg, keel::ArrayRef<Value> opts,
 Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
     argcheck::checkNargin(detail::countTotalArgs(sys, opts), 1u, 6u, "allmargin");
-    if (!detail::isLtiKind(sys, "tf") && !detail::isLtiKind(sys, "zpk") && !detail::isLtiKind(sys, "ss"))
-        throw Error("allmargin: expected an LTI model (tf/zpk/ss)",
-                    0, 0, "allmargin", "", "numkit:allmargin:kind");
+    validateMarginSys(sys);
+    const auto io = detail::ltiIoDims(sys);
+    if (io.ny != io.nu) {
+        throw Error("allmargin: open-loop model must be square (number of outputs == inputs)",
+                    0, 0, "allmargin", "", "numkit:allmargin:nonSquare");
+    }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto [num, den] = detail::extractOpenLoopNumDen(sys, "allmargin", scratch.allocator());
-    auto resOpt = stem::control::allmargin_tf(num.as_ref(), den.as_ref(), scratch.allocator());
-    const stem::control::AllMarginResult res =
-        resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
+    const keel::f64 ts = detail::ltiSampleTime(sys);
+    if (io.ny == 1u) {
+        const auto [num, den] = detail::extractOpenLoopNumDen(sys, "allmargin", scratch.allocator());
+        auto resOpt = stem::control::allmargin_tf(num.as_ref(), den.as_ref(), ts, scratch.allocator());
+        const stem::control::AllMarginResult res =
+            resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
+        Value s = Value::structure(mr);
+        s.field("GainMargin")  = Value::fromRow(res.gain_margin.as_ref(), mr);
+        s.field("GMFrequency") = Value::fromRow(res.gm_frequency.as_ref(), mr);
+        s.field("PhaseMargin") = Value::fromRow(res.phase_margin.as_ref(), mr);
+        s.field("PMFrequency") = Value::fromRow(res.pm_frequency.as_ref(), mr);
+        s.field("DelayMargin") = Value::fromRow(res.delay_margin.as_ref(), mr);
+        s.field("DMFrequency") = Value::fromRow(res.dm_frequency.as_ref(), mr);
+        s.field("Stable")      = Value::logicalScalar(res.stable, mr);
+        return s;
+    }
 
-    Value s = Value::structure(mr);
-    s.field("GainMargin")  = Value::fromRow(res.gain_margin.as_ref(), mr);
-    s.field("GMFrequency") = Value::fromRow(res.gm_frequency.as_ref(), mr);
-    s.field("PhaseMargin") = Value::fromRow(res.phase_margin.as_ref(), mr);
-    s.field("PMFrequency") = Value::fromRow(res.pm_frequency.as_ref(), mr);
-    s.field("DelayMargin") = Value::fromRow(res.delay_margin.as_ref(), mr);
-    s.field("DMFrequency") = Value::fromRow(res.dm_frequency.as_ref(), mr);
-    s.field("Stable")      = Value::logicalScalar(res.stable, mr);
-    return s;
+    const auto m = detail::extractMimoSs(sys, "allmargin", false, scratch.allocator());
+    const Value av = Value::fromMdRef(keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n), scratch.allocator());
+    const Value bv = Value::fromMdRef(keel::MatRef<keel::f64>(m.b.as_ref(), m.n, m.nu), scratch.allocator());
+    const Value cv = Value::fromMdRef(keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n), scratch.allocator());
+    const Value dv = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), scratch.allocator());
+
+    Value arr = Value::structArray(io.ny, 1u, mr);
+    keel::discard(Value::cellFromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
+        const Value crow = (m.n > 0u) ? cv.indexRows(&ch, 1u, scratch.allocator())
+                                      : Value::matrix(1u, 0u, ValueType::DOUBLE, scratch.allocator());
+        const Value drow = dv.indexRows(&ch, 1u, scratch.allocator());
+        auto [numV, denV] = ss2tf<2>(av, bv, crow, drow,
+                                     Value::scalar(keel::as<keel::f64>(ch + 1u), scratch.allocator()),
+                                     scratch.allocator());
+        auto resOpt = stem::control::allmargin_tf(
+            numV.viewDouble(scratch), denV.viewDouble(scratch), ts, scratch.allocator());
+        const stem::control::AllMarginResult res =
+            resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
+        populateAllMarginStruct(arr, ch, res, mr);
+        return Value();
+    }));
+    return arr;
 }
 
 Value stepinfo(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
-    validateStepinfoSys(sys);
-    auto [y0, t0] = step<2>(sys, Value::matrix(0u, 0u, ValueType::DOUBLE, mr), {}, mr);
+    argcheck::checkNargin(detail::countTotalArgs(sys, opts), 1u, 8u, "stepinfo");
+    stem::control::StepInfoOptions siOpts;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto t0Ref = t0.viewDouble(scratch);
-    if (t0Ref.size() < 2u)
-        return Value::structure(mr);
 
-    const keel::f64 tFinal = t0Ref[t0Ref.size() - 1u];
-    auto [y1, t1] = step<2>(sys, Value::scalar(2.0 * tFinal, mr), {}, mr);
-    const auto tRef = t1.viewDouble(scratch);
-    const auto yRef = y1.viewDouble(scratch);
+    if (detail::isLtiModel(sys)) {
+        validateMarginSys(sys);
+        const auto io = detail::ltiIoDims(sys);
+        if (io.ny != 1u || io.nu != 1u) {
+            throw Error("stepinfo: MIMO LTI stepinfo requires channel-wise indexing",
+                        0, 0, "stepinfo", "", "numkit:stepinfo:mimo");
+        }
+        if (opts.size() >= 2u) parseStepinfoNvPair(opts[0], opts[1], siOpts);
+        if (opts.size() >= 4u) parseStepinfoNvPair(opts[2], opts[3], siOpts);
+        const keel::f64 dc = evalfr(sys, Value::scalar(detail::ltiSampleTime(sys) != 0.0 ? 1.0 : 0.0, scratch.allocator()), scratch.allocator()).toScalar();
+        if (keel::is_finite(dc)) {
+            siOpts.has_y_final = true;
+            siOpts.y_final = dc;
+        }
+        auto [y0, t0] = step<2>(sys, Value::matrix(0u, 0u, ValueType::DOUBLE, scratch.allocator()), {}, scratch.allocator());
+        const auto t0Ref = t0.viewDouble(scratch);
+        if (t0Ref.size() < 2u) return Value::structure(mr);
+        const keel::f64 tFinal = 2.0 * t0Ref[t0Ref.size() - 1u];
+        auto [y1, t1] = step<2>(sys, Value::scalar(tFinal, scratch.allocator()), {}, scratch.allocator());
+        const auto infoRes = stem::control::step_info_ex(t1.viewDouble(scratch), y1.viewDouble(scratch), siOpts);
+        if (!infoRes.is_ok()) return Value::structure(mr);
+        return buildStepInfoStruct(*infoRes, mr);
+    }
 
-    const auto infoRes = stem::control::step_info(tRef, yRef);
-    if (!infoRes.is_ok())
-        return Value::structure(mr);
-    const stem::control::StepInfo &info = *infoRes;
-
-    Value s = Value::structure(mr);
-    s.field("RiseTime")      = Value::scalar(info.rise_time, mr);
-    s.field("TransientTime") = Value::scalar(info.transient_time, mr);
-    s.field("SettlingTime")  = Value::scalar(info.settling_time, mr);
-    s.field("SettlingMin")   = Value::scalar(info.settling_min, mr);
-    s.field("SettlingMax")   = Value::scalar(info.settling_max, mr);
-    s.field("Overshoot")     = Value::scalar(info.overshoot, mr);
-    s.field("Undershoot")    = Value::scalar(info.undershoot, mr);
-    s.field("Peak")          = Value::scalar(info.peak, mr);
-    s.field("PeakTime")      = Value::scalar(info.peak_time, mr);
-    return s;
+    if (!sys.isNumeric() || sys.isComplex() || opts.empty() || !opts[0].isNumeric() || opts[0].isComplex()) {
+        throw Error("stepinfo: expected LTI model or numeric (y, t) response vectors",
+                    0, 0, "stepinfo", "", "numkit:stepinfo:inputType");
+    }
+    const Value &tVal = opts[0];
+    if (sys.numel() != tVal.numel() || sys.numel() < 2u) {
+        throw Error("stepinfo: y and t must have equal length >= 2",
+                    0, 0, "stepinfo", "", "numkit:stepinfo:size");
+    }
+    keel::usize nvStart = 1u;
+    if (opts.size() >= 2u && opts[1].isNumeric() && !opts[1].isComplex() && opts[1].isScalar()) {
+        siOpts.has_y_final = true;
+        siOpts.y_final = opts[1].toScalar();
+        nvStart = 2u;
+    }
+    if (opts.size() >= nvStart + 2u) parseStepinfoNvPair(opts[nvStart], opts[nvStart + 1u], siOpts);
+    if (opts.size() >= nvStart + 4u) parseStepinfoNvPair(opts[nvStart + 2u], opts[nvStart + 3u], siOpts);
+    const auto infoRes = stem::control::step_info_ex(tVal.viewDouble(scratch), sys.viewDouble(scratch), siOpts);
+    if (!infoRes.is_ok()) {
+        throw Error("stepinfo: invalid step-response data or thresholds",
+                    0, 0, "stepinfo", "", "numkit:stepinfo:args");
+    }
+    return buildStepInfoStruct(*infoRes, mr);
 }
 
-Value hinfnorm(const Value &sys, const Value &tol, const Value &opt, keel::Allocator *mr)
+void hinfnorm(const Value &sys, const Value &tol, const Value &opt,
+              keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)tol;
-    (void)opt;
+    keel::unused(opt);
+    keel::f64 tolVal = 1e-6;
+    if (!tol.isUnset() && !tol.isEmpty()) {
+        if (!tol.isScalar() || !tol.isNumeric() || tol.isComplex())
+            throw Error("hinfnorm: tol must be a positive real scalar", 0, 0, "hinfnorm", "", "numkit:hinfnorm:tol");
+        tolVal = tol.toScalar();
+        if (!keel::is_finite(tolVal) || tolVal <= 0.0)
+            throw Error("hinfnorm: tol must be positive and finite", 0, 0, "hinfnorm", "", "numkit:hinfnorm:tol");
+    }
+
     if (isHinfScalarInput(sys)) {
         const keel::f64 g = sys.isComplex()
             ? keel::abs(sys.toComplexScalar()) : keel::abs(sys.toScalar());
-        Value out = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        od[0] = g;
-        od[1] = g;
-        od[2] = 0.0;
-        return out;
+        if (outs.size() <= 1u) {
+            Value out = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
+            keel::f64 *od = out.doubleDataMut();
+            od[0] = g;
+            od[1] = g;
+            od[2] = 0.0;
+            if (!outs.empty()) outs[0] = keel::move(out);
+            return;
+        }
+        outs[0] = Value::scalar(g, mr);
+        outs[1] = Value::scalar(0.0, mr);
+        return;
     }
 
-    const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
-    const Value &d = detail::ltiStruct(sys);
-    Value av, bv, cv, dv;
-    if (detail::isLtiKind(sys, "ss")) {
-        av = d.field("A");
-        bv = d.field("B");
-        cv = d.field("C");
-        dv = d.field("D");
-    } else if (detail::isLtiKind(sys, "tf")) {
-        keel::tie(av, bv, cv, dv) = tf2ss<4>(d.field("num"), d.field("den"), mr);
-    } else if (detail::isLtiKind(sys, "zpk")) {
-        auto [num, den] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
-        keel::tie(av, bv, cv, dv) = tf2ss<4>(num, den, mr);
-    } else {
-        throw Error("hinfnorm: expected an LTI model (tf/zpk/ss)", 0, 0, "hinfnorm", "", "numkit:hinfnorm:kind");
-    }
-
-    const keel::usize n = av.dims().rows();
-    const keel::usize m = bv.dims().cols();
-    const keel::usize p = cv.dims().rows();
-    if (av.dims().cols() != n)
-        throw Error("hinfnorm: A must be square", 0, 0, "hinfnorm", "", "numkit:hinfnorm:A");
-    if (p == 0u || m == 0u)
-        return Value::scalar(0.0, mr);
-
+    const keel::f64 ts = detail::ltiSampleTime(sys);
+    const bool discrete = (ts != 0.0);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto aArr = (n > 0u) ? av.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-    const auto bArr = (n > 0u) ? bv.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-    const auto cArr = (n > 0u) ? cv.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-    const auto dArr = dv.viewDouble(scratch);
+    const auto m = detail::extractMimoSs(sys, "hinfnorm", false, scratch.allocator());
+    if (m.ny == 0u || m.nu == 0u) {
+        if (outs.size() >= 1u) outs[0] = Value::scalar(0.0, mr);
+        if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
+        return;
+    }
 
-    const keel::MatRef<keel::f64> aRef = (n > 0u) ? keel::MatRef<keel::f64>(aArr, n, n) : keel::MatRef<keel::f64>{};
-    const keel::MatRef<keel::f64> bRef = (n > 0u) ? keel::MatRef<keel::f64>(bArr, n, m) : keel::MatRef<keel::f64>{};
-    const keel::MatRef<keel::f64> cRef = (n > 0u) ? keel::MatRef<keel::f64>(cArr, p, n) : keel::MatRef<keel::f64>{};
-    const keel::MatRef<keel::f64> dRef(dArr, p, m);
+    const keel::MatRef<keel::f64> aRef = (m.n > 0u) ? keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> bRef = (m.n > 0u) ? keel::MatRef<keel::f64>(m.b.as_ref(), m.n, m.nu) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> cRef = (m.n > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> dRef(m.d.as_ref(), m.ny, m.nu);
 
-    const auto res = stem::control::hinfnorm(aRef, bRef, cRef, dRef, discrete, scratch.allocator());
-    return Value::scalar(res.value_or(0.0), mr);
+    const auto res = stem::control::hinfnorm_peak(aRef, bRef, cRef, dRef, discrete, tolVal, scratch.allocator());
+    const stem::control::HinfNormResult rVal = res.value_or(stem::control::HinfNormResult{0.0, 0.0});
+    if (outs.size() >= 1u) outs[0] = Value::scalar(rVal.norm, mr);
+    if (outs.size() >= 2u) {
+        const keel::f64 fp = (ts > 0.0 && keel::is_finite(rVal.fpeak)) ? (rVal.fpeak / ts) : rVal.fpeak;
+        outs[1] = Value::scalar(fp, mr);
+    }
 }
 
 } // namespace numkit::control

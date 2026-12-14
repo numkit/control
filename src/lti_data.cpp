@@ -6,6 +6,7 @@
 #include <keel/arena.h>
 #include <keel/complex.h>
 #include <stem/control.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -21,7 +22,7 @@ bool parseWantVector(keel::ArrayRef<Value> opts)
     return s == "v" || s == "vector";
 }
 
-Value padToLen(const Value &row, keel::usize targetLen, keel::Allocator *mr)
+Value padToLen(const Value &row, keel::usize targetLen, bool padRight, keel::Allocator *mr)
 {
     const keel::usize n = row.numel();
     if (n >= targetLen) {
@@ -34,7 +35,7 @@ Value padToLen(const Value &row, keel::usize targetLen, keel::Allocator *mr)
         return r;
     }
     Value out = Value::matrix(1u, targetLen, ValueType::DOUBLE, mr);
-    row.copyAsDouble(out.doubleDataMut() + (targetLen - n));
+    row.copyAsDouble(padRight ? out.doubleDataMut() : (out.doubleDataMut() + (targetLen - n)));
     return out;
 }
 
@@ -105,9 +106,13 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
     const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
     const keel::StringRef k = detail::ltiKindOf(sys);
+    const keel::f64 tsVal = detail::ltiSampleTime(sys);
+    const auto io = detail::ltiIoDims(sys);
 
     Value num, den;
+    bool delayVar = false;
     if (k == "tf") {
+        delayVar = detail::isDelayVarTf(s);
         num = s.field("num");
         den = s.field("den");
         if (num.isCell() && den.isCell()) {
@@ -123,55 +128,87 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
                     const Value &ni = num.cellAt(idx);
                     const Value &di = den.cellAt(idx);
                     const keel::usize L = keel::max(ni.numel(), di.numel());
-                    numOut.cellAt(idx) = padToLen(ni, L, mr);
-                    return padToLen(di, L, mr);
+                    numOut.cellAt(idx) = padToLen(ni, L, delayVar, mr);
+                    return padToLen(di, L, delayVar, mr);
                 });
                 if (outs.size() >= 1u) outs[0] = keel::move(numOut);
                 if (outs.size() >= 2u) outs[1] = keel::move(denOut);
+                if (outs.size() >= 3u) outs[2] = Value::scalar(tsVal, mr);
                 return;
             }
         }
     } else if (k == "zpk") {
-        keel::tie(num, den) = zp2tf<2>(s.field("z"), s.field("p"), s.field("k"), mr);
+        const Value &zv = s.field("z");
+        const Value &pv = s.field("p");
+        const Value &kv = s.field("k");
+        if (io.ny > 1u || io.nu > 1u) {
+            Value numOut = Value::cell(io.ny, io.nu, mr);
+            Value denOut = Value::cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+                const keel::usize idx = c * io.ny + r;
+                const Value &zi = zv.isCell() ? zv.cellAt(idx) : zv;
+                const Value &pi = pv.isCell() ? pv.cellAt(idx) : pv;
+                const keel::f64 kij = kv.numel() > 1u ? kv.doubleData()[idx] : kv.toScalar();
+                auto [nij, dij] = zp2tf<2>(zi, pi, Value::scalar(kij, mr), mr);
+                const keel::usize L = keel::max(nij.numel(), dij.numel());
+                numOut.cellAt(idx) = padToLen(nij, L, false, mr);
+                return padToLen(dij, L, false, mr);
+            });
+            if (outs.size() >= 1u) outs[0] = keel::move(numOut);
+            if (outs.size() >= 2u) outs[1] = keel::move(denOut);
+            if (outs.size() >= 3u) outs[2] = Value::scalar(tsVal, mr);
+            return;
+        }
+        keel::tie(num, den) = zp2tf<2>(zv, pv, kv, mr);
     } else {
         const Value &av = s.field("A");
         const Value &bv = s.field("B");
         const Value &cv = s.field("C");
         const Value &dv = s.field("D");
-        const keel::usize ny = (cv.dims().rows() == 0u) ? 1u : cv.dims().rows();
-        const keel::usize nu = (bv.dims().cols() == 0u) ? 1u : bv.dims().cols();
-        if (ny > 1u || nu > 1u) {
+        if (io.ny > 1u || io.nu > 1u) {
             const keel::usize n = av.dims().rows();
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            Value numOut = Value::cell(ny, nu, mr);
-            Value denOut = Value::cellFromGrid(ny, nu, mr, [&](keel::usize iy, keel::usize iu) {
-                Value crow = (n > 0u) ? cv.indexRows(&iy, 1u, scratch.allocator())
-                                      : Value::matrix(1u, 0u, ValueType::DOUBLE, scratch.allocator());
-                Value drow = Value::matrix(1u, nu, ValueType::DOUBLE, scratch.allocator());
-                if (dv.dims().rows() == ny && dv.dims().cols() == nu) {
+            Value numOut = Value::cell(io.ny, io.nu, mr);
+            Value denOut = Value::cellFromGrid(io.ny, io.nu, mr, [&](keel::usize iy, keel::usize iu) {
+                if (n == 0u) {
+                    const keel::f64 dVal = dv.dims().rows() == io.ny && dv.dims().cols() == io.nu
+                        ? dv.doubleData()[iu * io.ny + iy] : (dv.numel() > 0u ? dv.toScalar() : 0.0);
+                    numOut.cellAt(iu * io.ny + iy) = Value::scalar(dVal, mr);
+                    return Value::scalar(1.0, mr);
+                }
+                Value crow = cv.indexRows(&iy, 1u, scratch.allocator());
+                Value drow = Value::matrix(1u, io.nu, ValueType::DOUBLE, scratch.allocator());
+                if (dv.dims().rows() == io.ny && dv.dims().cols() == io.nu) {
                     drow = dv.indexRows(&iy, 1u, scratch.allocator());
                 } else if (dv.numel() > 0u) {
-                    keel::fill_n(drow.doubleDataMut(), nu, dv.toScalar());
+                    keel::fill_n(drow.doubleDataMut(), io.nu, dv.toScalar());
                 }
                 auto [nij, dij] = ss2tf<2>(av, bv, crow, drow,
                                            Value::scalar(keel::as<keel::f64>(iu + 1u), scratch.allocator()),
                                            mr);
+                if (const auto minRes = stem::control::minreal_tf(
+                        nij.viewDouble(scratch), dij.viewDouble(scratch), 1e-9, scratch.allocator());
+                    minRes.is_ok()) {
+                    nij = Value::fromRow(minRes->num.as_ref(), mr);
+                    dij = Value::fromRow(minRes->den.as_ref(), mr);
+                }
                 const keel::usize L = keel::max(nij.numel(), dij.numel());
-                numOut.cellAt(iu * ny + iy) = padToLen(nij, L, mr);
-                return padToLen(dij, L, mr);
+                numOut.cellAt(iu * io.ny + iy) = padToLen(nij, L, false, mr);
+                return padToLen(dij, L, false, mr);
             });
             if (outs.size() >= 1u) outs[0] = keel::move(numOut);
             if (outs.size() >= 2u) outs[1] = keel::move(denOut);
+            if (outs.size() >= 3u) outs[2] = Value::scalar(tsVal, mr);
             return;
         }
         keel::tie(num, den) = ss2tf<2>(av, bv, cv, dv, Value(), mr);
     }
 
     const keel::usize L = keel::max(num.numel(), den.numel());
-    Value np = padToLen(num, L, mr);
-    Value dp = padToLen(den, L, mr);
+    Value np = padToLen(num, L, delayVar, mr);
+    Value dp = padToLen(den, L, delayVar, mr);
     if (outs.size() >= 1u) outs[0] = asVector ? keel::move(np) : wrapCell(np, mr);
     if (outs.size() >= 2u) outs[1] = asVector ? keel::move(dp) : wrapCell(dp, mr);
+    if (outs.size() >= 3u) outs[2] = Value::scalar(tsVal, mr);
 }
 
 void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
@@ -181,13 +218,52 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
     const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
     const keel::StringRef kind = detail::ltiKindOf(sys);
+    const keel::f64 tsVal = detail::ltiSampleTime(sys);
+    const auto io = detail::ltiIoDims(sys);
+
+    if (io.ny > 1u || io.nu > 1u) {
+        if (kind == "zpk") {
+            const Value &zv = s.field("z");
+            const Value &pv = s.field("p");
+            Value zOut = Value::cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+                return colVec(zv.isCell() ? zv.cellAt(c * io.ny + r) : zv, mr);
+            });
+            Value pOut = Value::cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+                return colVec(pv.isCell() ? pv.cellAt(c * io.ny + r) : pv, mr);
+            });
+            if (outs.size() >= 1u) outs[0] = keel::move(zOut);
+            if (outs.size() >= 2u) outs[1] = keel::move(pOut);
+            if (outs.size() >= 3u) outs[2] = s.field("k");
+            if (outs.size() >= 4u) outs[3] = Value::scalar(tsVal, mr);
+            return;
+        }
+        auto [numCell, denCell] = tfdata<2>(sys, {}, mr);
+        Value pCell = Value::cell(io.ny, io.nu, mr);
+        Value kMat = Value::matrix(io.ny, io.nu, ValueType::DOUBLE, mr);
+        Value zCell = Value::cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+            const keel::usize idx = c * io.ny + r;
+            auto [z0, p0, k0] = tf2zp<3>(numCell.cellAt(idx), denCell.cellAt(idx), mr);
+            pCell.cellAt(idx) = colVec(p0, mr);
+            kMat.doubleDataMut()[idx] = k0.toScalar();
+            return colVec(z0, mr);
+        });
+        if (outs.size() >= 1u) outs[0] = keel::move(zCell);
+        if (outs.size() >= 2u) outs[1] = keel::move(pCell);
+        if (outs.size() >= 3u) outs[2] = keel::move(kMat);
+        if (outs.size() >= 4u) outs[3] = Value::scalar(tsVal, mr);
+        return;
+    }
+
     Value z, p, k;
     if (kind == "zpk") {
         z = colVec(s.field("z"), mr);
         p = colVec(s.field("p"), mr);
         k = Value::scalar(s.field("k").toScalar(), mr);
     } else if (kind == "tf") {
-        auto [z0, p0, k0] = tf2zp<3>(s.field("num"), s.field("den"), mr);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto [na, da] = detail::tfChannelNumDenPositive(s, s.field("num"), s.field("den"), scratch.allocator());
+        auto [z0, p0, k0] = tf2zp<3>(Value::fromRow(na.as_ref(), scratch.allocator()),
+                                     Value::fromRow(da.as_ref(), scratch.allocator()), mr);
         z = colVec(z0, mr);
         p = colVec(p0, mr);
         k = Value::scalar(k0.toScalar(), mr);
@@ -201,23 +277,35 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
     if (outs.size() >= 1u) outs[0] = asVector ? keel::move(z) : wrapCell(z, mr);
     if (outs.size() >= 2u) outs[1] = asVector ? keel::move(p) : wrapCell(p, mr);
     if (outs.size() >= 3u) outs[2] = keel::move(k);
+    if (outs.size() >= 4u) outs[3] = Value::scalar(tsVal, mr);
 }
 
 void ssdata(const Value &sys, keel::ArrayRef<Value> opts,
             keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     validateSsdata(sys);
     const Value &s = detail::ltiStruct(sys);
     const keel::StringRef kind = detail::ltiKindOf(sys);
+    const keel::f64 tsVal = detail::ltiSampleTime(sys);
+    const auto io = detail::ltiIoDims(sys);
     Value a, b, c, d;
     if (kind == "ss") {
         a = s.field("A");
         b = s.field("B");
         c = s.field("C");
         d = s.field("D");
+    } else if (io.ny > 1u || io.nu > 1u) {
+        const auto m = detail::extractMimoSs(sys, "ssdata", false, mr);
+        a = Value::fromMdRef(keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n), mr);
+        b = Value::fromMdRef(keel::MatRef<keel::f64>(m.b.as_ref(), m.n, m.nu), mr);
+        c = Value::fromMdRef(keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n), mr);
+        d = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), mr);
     } else if (kind == "tf") {
-        keel::tie(a, b, c, d) = tf2ss<4>(s.field("num"), s.field("den"), mr);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto [na, da] = detail::tfChannelNumDenPositive(s, s.field("num"), s.field("den"), scratch.allocator());
+        keel::tie(a, b, c, d) = tf2ss<4>(Value::fromRow(na.as_ref(), scratch.allocator()),
+                                         Value::fromRow(da.as_ref(), scratch.allocator()), mr);
     } else {
         auto [n, den] = zp2tf<2>(s.field("z"), s.field("p"), s.field("k"), mr);
         keel::tie(a, b, c, d) = tf2ss<4>(n, den, mr);
@@ -226,17 +314,38 @@ void ssdata(const Value &sys, keel::ArrayRef<Value> opts,
     if (outs.size() >= 2u) outs[1] = keel::move(b);
     if (outs.size() >= 3u) outs[2] = keel::move(c);
     if (outs.size() >= 4u) outs[3] = keel::move(d);
+    if (outs.size() >= 5u) outs[4] = Value::scalar(tsVal, mr);
 }
 
 void frdata(const Value &sys, keel::ArrayRef<Value> opts,
             keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opts;
     if (detail::ltiKindOf(sys) != "frd")
         throw Error("frdata: input must be an frd model", 0, 0, "frdata", "", "numkit:frdata:kind");
+    const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
-    if (outs.size() >= 1u) outs[0] = colVec(s.field("resp"), mr);
+    const Value &rv = s.field("resp");
+    if (outs.size() >= 1u) {
+        if (asVector) {
+            outs[0] = colVec(rv, mr);
+        } else if (rv.dims().ndims() >= 3u) {
+            outs[0] = rv;
+        } else {
+            const keel::usize nw = rv.numel();
+            const Dims d3(1u, 1u, nw);
+            if (rv.isComplex()) {
+                Value r3 = Value::forDimsUninit(d3, ValueType::COMPLEX, mr);
+                rv.copyAsComplex(r3.complexDataMut());
+                outs[0] = keel::move(r3);
+            } else {
+                Value r3 = Value::forDimsUninit(d3, ValueType::DOUBLE, mr);
+                rv.copyAsDouble(r3.doubleDataMut());
+                outs[0] = keel::move(r3);
+            }
+        }
+    }
     if (outs.size() >= 2u) outs[1] = colVec(s.field("freq"), mr);
+    if (outs.size() >= 3u) outs[2] = Value::scalar(detail::ltiSampleTime(sys), mr);
 }
 
 void ord2(const Value &wnVal, const Value &zVal,
@@ -333,7 +442,7 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
 
 Value modred(const Value &sys, const Value &elim, const Value &method, keel::Allocator *mr)
 {
-    (void)method;
+    keel::unused(method);
     auto [av, bv, cv, dv] = ssdata<4>(sys, {}, mr);
     const keel::f64 ts = detail::ltiSampleTime(sys);
     const keel::usize n = av.dims().rows();

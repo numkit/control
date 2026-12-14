@@ -20,7 +20,7 @@ class ControlFreqLtiTest : public DualEngineTest
 
 TEST_P(ControlFreqLtiTest, EvalfrAtJ1)
 {
-    eval("H = evalfr(tf(1, [1 1]), 1);");  // 1/(1+j) = 0.5 - 0.5j
+    eval("H = evalfr(tf(1, [1 1]), 1i);");  // 1/(1+j) = 0.5 - 0.5j
     EXPECT_NEAR(evalScalar("real(H)"), 0.5, 1e-9);
     EXPECT_NEAR(evalScalar("imag(H)"), -0.5, 1e-9);
 }

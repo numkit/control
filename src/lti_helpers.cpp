@@ -1,0 +1,366 @@
+// Shared internal LTI conversion, normalization, and validation helpers.
+
+#include "control_internal.hpp"
+
+#include <keel/algo.h>
+#include <keel/math.h>
+#include <stem/control.h>
+
+namespace numkit::control::detail {
+
+namespace {
+
+const Value &unwrapCell1x1(const Value &v) noexcept
+{
+    if (v.isCell() && v.numel() == 1u)
+        return v.cellAt(0u);
+    return v;
+}
+
+stem::control::StateSpace sisoTfToSs(const Value &tfStruct, const Value &numElem,
+                                     const Value &denElem, const char *fn,
+                                     keel::Allocator *mr)
+{
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    auto [nv, dv] = tfChannelNumDenPositive(tfStruct, numElem, denElem, scratch.allocator());
+    validateNonZeroDen(dv.as_ref(), fn);
+    auto res = stem::control::tf2ss(nv.as_ref(), dv.as_ref(), mr);
+    if (!res.is_ok()) {
+        throw Error(keel::format("{}: tf2ss failed for channel transfer function", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:tf2ss", fn));
+    }
+    return stem::control::StateSpace(res->n, keel::move(res->a), keel::move(res->b),
+                                     keel::move(res->c), res->d);
+}
+
+MimoSsValues packMimoSsFromBlocks(keel::usize ny, keel::usize nu,
+                                  keel::ArrayRef<stem::control::StateSpace> blocks,
+                                  keel::f64 ts, const char *fn, keel::Allocator *mr)
+{
+    auto ssRes = stem::control::mimo_ss_from_siso_blocks(ny, nu, blocks, mr);
+    if (!ssRes.is_ok()) {
+        throw Error(keel::format("{}: failed to construct MIMO state-space realization", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:mimoSs", fn));
+    }
+    return {ssRes->n, ssRes->ny, ssRes->nu, ts,
+            keel::move(ssRes->a), keel::move(ssRes->b),
+            keel::move(ssRes->c), keel::move(ssRes->d)};
+}
+
+} // namespace
+
+bool isDelayVarTf(const Value &tfStruct) noexcept
+{
+    if (!tfStruct.hasField("variable"))
+        return false;
+    const Value &vf = tfStruct.field("variable");
+    if (!vf.isText())
+        return false;
+    const keel::StringRef vs = vf.asStringRef();
+    return vs == "z^-1" || vs == "q^-1";
+}
+
+keel::f64 validateSampleTime(const Value &tsVal, const char *fn, keel::f64 fallback)
+{
+    if (tsVal.isUnset() || tsVal.isEmpty())
+        return fallback;
+    if (!tsVal.isScalar() || !tsVal.isNumeric() || tsVal.isComplex()) {
+        throw Error(keel::format("{}: sample time Ts must be a real scalar", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:invalidTs", fn));
+    }
+    const keel::f64 ts = tsVal.toScalar();
+    if (!keel::is_finite(ts) || (ts < 0.0 && ts != -1.0)) {
+        throw Error(keel::format("{}: sample time Ts must be >= 0 or -1 (unspecified)", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:invalidTs", fn));
+    }
+    return ts;
+}
+
+void validateNonZeroDen(keel::ArrayRef<keel::f64> den, const char *fn)
+{
+    const auto stripped = stem::control::poly_strip_leading(den);
+    if (stripped.empty() || (stripped.size() == 1u && stripped[0] == 0.0)) {
+        throw Error(keel::format("{}: denominator polynomial must not be identically zero", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:zeroDenominator", fn));
+    }
+}
+
+LtiIoDims ltiIoDims(const Value &sys)
+{
+    if (!isLtiModel(sys))
+        return {};
+    const Value &d = ltiStruct(sys);
+    const keel::StringRef kind = ltiKindOf(sys);
+    if (kind == "tf" && d.hasField("num")) {
+        const Value &num = d.field("num");
+        if (num.isCell())
+            return {num.dims().rows(), num.dims().cols()};
+        if (num.isEmpty() && d.hasField("den") && d.field("den").isEmpty())
+            return {0u, 0u};
+        return {1u, 1u};
+    }
+    if (kind == "zpk" && d.hasField("z")) {
+        const Value &z = d.field("z");
+        if (z.isCell())
+            return {z.dims().rows(), z.dims().cols()};
+        if (d.hasField("k")) {
+            const Value &k = d.field("k");
+            if (k.numel() > 1u)
+                return {k.dims().rows(), k.dims().cols()};
+        }
+        return {1u, 1u};
+    }
+    if (kind == "ss" && d.hasField("D")) {
+        const Value &bv = d.field("B");
+        const Value &cv = d.field("C");
+        const Value &dv = d.field("D");
+        const keel::usize ny = (cv.dims().rows() > 0u) ? cv.dims().rows() : dv.dims().rows();
+        const keel::usize nu = (bv.dims().cols() > 0u) ? bv.dims().cols() : dv.dims().cols();
+        return {ny, nu};
+    }
+    if (kind == "frd" && d.hasField("resp")) {
+        const Value &rv = d.field("resp");
+        if (rv.dims().ndims() >= 3u)
+            return {rv.dims().rows(), rv.dims().cols()};
+        if (rv.dims().rows() > 1u && rv.dims().cols() > 1u)
+            return {rv.dims().rows(), rv.dims().cols()};
+        return {1u, 1u};
+    }
+    return {};
+}
+
+keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
+tfChannelNumDenPositive(const Value &tfStruct, const Value &numElem,
+                        const Value &denElem, keel::Allocator *mr)
+{
+    keel::Array<keel::f64> numArr = numElem.toDoubleArray(mr);
+    keel::Array<keel::f64> denArr = denElem.toDoubleArray(mr);
+    if (!isDelayVarTf(tfStruct) || numArr.size() == denArr.size())
+        return {keel::move(numArr), keel::move(denArr)};
+
+    const keel::usize len = keel::max(numArr.size(), denArr.size());
+    keel::Array<keel::f64> nOut(len, 0.0, mr);
+    keel::Array<keel::f64> dOut(len, 0.0, mr);
+    if (!numArr.empty())
+        keel::copy_n(numArr.data(), numArr.size(), nOut.data());
+    if (!denArr.empty())
+        keel::copy_n(denArr.data(), denArr.size(), dOut.data());
+    return {keel::move(nOut), keel::move(dOut)};
+}
+
+SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
+{
+    if (!isLtiModel(sys)) {
+        throw Error(keel::format("{}: input 1 (sys) must be an LTI model (tf/zpk/ss)", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+    }
+    const Value &d = ltiStruct(sys);
+    const keel::StringRef k = ltiKindOf(sys);
+    Value av, bv, cv, dv;
+    if (k == "ss") {
+        av = d.field("A");
+        bv = d.field("B");
+        cv = d.field("C");
+        dv = d.field("D");
+    } else if (k == "tf") {
+        const Value &numRaw = unwrapCell1x1(d.field("num"));
+        const Value &denRaw = unwrapCell1x1(d.field("den"));
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto [na, da] = tfChannelNumDenPositive(d, numRaw, denRaw, scratch.allocator());
+        validateNonZeroDen(da.as_ref(), fn);
+        auto [aOut, bOut, cOut, dOut] = tf2ss<4>(
+            Value::fromRow(na.as_ref(), scratch.allocator()),
+            Value::fromRow(da.as_ref(), scratch.allocator()), mr);
+        av = keel::move(aOut);
+        bv = keel::move(bOut);
+        cv = keel::move(cOut);
+        dv = keel::move(dOut);
+    } else if (k == "zpk") {
+        const Value &zr = unwrapCell1x1(d.field("z"));
+        const Value &pr = unwrapCell1x1(d.field("p"));
+        const Value &kr = d.field("k");
+        auto [num, den] = zp2tf<2>(zr, pr, kr, mr);
+        auto [aOut, bOut, cOut, dOut] = tf2ss<4>(num, den, mr);
+        av = keel::move(aOut);
+        bv = keel::move(bOut);
+        cv = keel::move(cOut);
+        dv = keel::move(dOut);
+    } else {
+        throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+    }
+    SisoSsData out;
+    out.n = av.dims().rows();
+    out.ts = ltiSampleTime(sys);
+    out.a = av.toDoubleArray(mr);
+    out.b = bv.toDoubleArray(mr);
+    out.c = cv.toDoubleArray(mr);
+    out.d = (dv.numel() == 0u) ? 0.0 : dv.toScalar();
+    return out;
+}
+
+MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, keel::Allocator *mr)
+{
+    if (!isLtiModel(sys)) {
+        if (allowNumeric && (sys.isNumeric() || sys.isLogical())
+            && !sys.isComplex() && sys.dims().ndims() <= 2u) {
+            MimoSsValues out;
+            out.n = 0u;
+            out.ny = sys.dims().rows();
+            out.nu = sys.dims().cols();
+            out.ts = 0.0;
+            out.a = keel::Array<keel::f64>(mr);
+            out.b = keel::Array<keel::f64>(mr);
+            out.c = keel::Array<keel::f64>(mr);
+            out.d = sys.toDoubleArray(mr);
+            return out;
+        }
+        throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+    }
+
+    const keel::StringRef kind = ltiKindOf(sys);
+    const LtiIoDims dims = ltiIoDims(sys);
+    if (kind == "ss") {
+        const Value &sd = ltiStruct(sys);
+        MimoSsValues out;
+        out.n = sd.field("A").dims().rows();
+        out.ny = dims.ny;
+        out.nu = dims.nu;
+        out.ts = ltiSampleTime(sys);
+        out.a = sd.field("A").toDoubleArray(mr);
+        out.b = sd.field("B").toDoubleArray(mr);
+        out.c = sd.field("C").toDoubleArray(mr);
+        out.d = sd.field("D").toDoubleArray(mr);
+        return out;
+    }
+
+    if (kind == "tf") {
+        const Value &sd = ltiStruct(sys);
+        const Value &num = sd.field("num");
+        const Value &den = sd.field("den");
+        if (!num.isCell() && !den.isCell()) {
+            SisoSsData s = extractSisoSs(sys, fn, mr);
+            MimoSsValues out;
+            out.n = s.n;
+            out.ny = 1u;
+            out.nu = 1u;
+            out.ts = s.ts;
+            out.a = keel::move(s.a);
+            out.b = keel::move(s.b);
+            out.c = keel::move(s.c);
+            out.d = keel::Array<keel::f64>(1u, s.d, mr);
+            return out;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
+        num.forEachCell([&](keel::usize idx, const Value &nc) {
+            blocks[idx] = sisoTfToSs(sd, nc, den.cellAt(idx), fn, scratch.allocator());
+        });
+        return packMimoSsFromBlocks(dims.ny, dims.nu, blocks.as_ref(),
+                                      ltiSampleTime(sys), fn, mr);
+    }
+
+    if (kind == "zpk") {
+        const Value &sd = ltiStruct(sys);
+        const Value &z = sd.field("z");
+        const Value &p = sd.field("p");
+        const Value &k = sd.field("k");
+        if (!z.isCell() && !p.isCell() && k.numel() <= 1u) {
+            SisoSsData s = extractSisoSs(sys, fn, mr);
+            MimoSsValues out;
+            out.n = s.n;
+            out.ny = 1u;
+            out.nu = 1u;
+            out.ts = s.ts;
+            out.a = keel::move(s.a);
+            out.b = keel::move(s.b);
+            out.c = keel::move(s.c);
+            out.d = keel::Array<keel::f64>(1u, s.d, mr);
+            return out;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const keel::Array<keel::f64> kArr = k.toDoubleArray(scratch.allocator());
+        keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
+        z.forEachCell([&](keel::usize idx, const Value &zc) {
+            auto [nv, dv] = zp2tf<2>(zc, p.cellAt(idx),
+                                      Value::scalar(kArr[idx], scratch.allocator()),
+                                      scratch.allocator());
+            blocks[idx] = sisoTfToSs(sd, nv, dv, fn, scratch.allocator());
+        });
+        return packMimoSsFromBlocks(dims.ny, dims.nu, blocks.as_ref(),
+                                      ltiSampleTime(sys), fn, mr);
+    }
+
+    throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
+                0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+}
+
+keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
+extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
+{
+    if (isLtiModel(sys)) {
+        const Value &d = ltiStruct(sys);
+        const keel::StringRef k = ltiKindOf(sys);
+        if (k == "tf") {
+            return tfChannelNumDenPositive(
+                d, unwrapCell1x1(d.field("num")), unwrapCell1x1(d.field("den")), mr);
+        }
+        if (k == "zpk") {
+            auto [num, den] = zp2tf<2>(unwrapCell1x1(d.field("z")),
+                                        unwrapCell1x1(d.field("p")), d.field("k"), mr);
+            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
+        }
+        if (k == "ss") {
+            auto [num, den] = ss2tf<2>(d.field("A"), d.field("B"),
+                                       d.field("C"), d.field("D"), Value(), mr);
+            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
+        }
+    }
+    throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
+                0, 0, fn, "", keel::format("numkit:{}:kind", fn));
+}
+
+Value collapseRealIfZeroImag(const Value &v, keel::Allocator *mr)
+{
+    if (!v.isComplex())
+        return v;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto cv = v.viewComplex(scratch);
+    if (stem::poly::has_significant_imag(cv, 1e-13))
+        return v;
+    Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
+    if (v.numel() > 0u)
+        keel::vmath::real(cv.data(), out.doubleDataMut(), v.numel());
+    return out;
+}
+
+Value polyRoots(const Value &p, keel::Allocator *mr)
+{
+    if (!p.dims().isVector() && !p.isScalar() && !p.isEmpty())
+        throw Error("roots: argument must be a vector", 0, 0, "roots", "", "numkit:roots:notVector");
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const bool isCplx = p.isComplex();
+    auto rsRes = isCplx
+        ? stem::poly::roots(p.viewComplex(scratch), scratch.allocator())
+        : stem::poly::roots(p.viewDouble(scratch), scratch.allocator());
+    if (!rsRes.is_ok())
+        throw Error("roots: input must not contain NaN or Inf", 0, 0, "roots", "", "numkit:roots:nonFinite");
+    const keel::usize k = rsRes->size();
+    if (!isCplx && !stem::poly::has_significant_imag(rsRes->as_ref())) {
+        Value out = Value::matrixUninit(k, 1u, ValueType::DOUBLE, mr);
+        if (k > 0u) keel::vmath::real(rsRes->data(), out.doubleDataMut(), k);
+        return out;
+    }
+    return Value::fromCol(rsRes->as_ref(), mr);
+}
+
+Value polyFromRoots(const Value &r, keel::Allocator *mr)
+{
+    if (r.isEmpty())
+        return Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    return Value::fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
+}
+
+} // namespace numkit::control::detail

@@ -42,7 +42,9 @@ TEST_F(C2dFohTest, FohStateSpace)
     EXPECT_NEAR(evalScalar("dd.A(1,1)"), 0.81435367623225, 1e-10);
 }
 
-TEST_F(C2dFohTest, FohMatchedStillDeferred)
+TEST_F(C2dFohTest, MatchedSisoDiscretization)
 {
-    EXPECT_THROW(eval("c2d(tf(1, [1 1]), 0.1, 'matched');"), std::exception);
+    eval("dm = c2d(tf(1, [1 1]), 0.1, 'matched');");
+    EXPECT_NEAR(evalScalar("dcgain(dm)"), 1.0, 1e-10);
+    EXPECT_NEAR(evalScalar("real(pole(dm))"), std::exp(-0.1), 1e-10);
 }

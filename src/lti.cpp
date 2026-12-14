@@ -4,6 +4,7 @@
 
 #include <keel/algo.h>
 #include <keel/complex.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -21,29 +22,48 @@ Value rowVec(const Value &v, keel::Allocator *mr)
     return r;
 }
 
+Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::Allocator *mr)
+{
+    Value rv = rowVec(v, mr);
+    if (checkNonZeroDen && !rv.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        detail::validateNonZeroDen(rv.viewDouble(scratch), fn);
+    }
+    return rv;
+}
+
 Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                  bool broadNum, keel::Allocator *mr)
 {
     const Value u = v.unwrapSingletonCells();
     const ValueType t = u.type();
     if (u.isCell())
-        throw Error(keel::format("{}: input ({}) uses the cell (MIMO) coefficient form — only SISO models are supported in this build.",
+        throw Error(keel::format("{}: input ({}) uses the cell (MIMO) coefficient form — mismatched cell structure.",
                                  fn, argName),
                     0, 0, fn, "", keel::format("numkit:{}:mimoUnsupported", fn));
     if (u.numel() == 0u)
         throw Error(keel::format("{}: input ({}) must not be empty (got a {} {} array).",
                                  fn, argName, u.shapeString(), mtypeName(t)),
                     0, 0, fn, "", keel::format("numkit:{}:{}", fn, argName));
-    if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
-        return u;
-    const bool numericCoercible = (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t));
-    if (numericCoercible || (broadNum && (t == ValueType::LOGICAL
-                                          || t == ValueType::CHAR
-                                          || t == ValueType::STRING)))
-        return numkit::toDoubleMatrixWithStringCodes(u, mr);
-    throw Error(keel::format("{}: input ({}) must be a numeric or complex coefficient vector (got a {} {} array).",
-                             fn, argName, u.shapeString(), mtypeName(t)),
-                0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
+    Value coerced;
+    if (t == ValueType::DOUBLE || t == ValueType::COMPLEX) {
+        coerced = u;
+    } else {
+        const bool numericCoercible = (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t));
+        if (numericCoercible || (broadNum && (t == ValueType::LOGICAL
+                                              || t == ValueType::CHAR
+                                              || t == ValueType::STRING)))
+            coerced = numkit::toDoubleMatrixWithStringCodes(u, mr);
+        else
+            throw Error(keel::format("{}: input ({}) must be a numeric or complex coefficient vector (got a {} {} array).",
+                                     fn, argName, u.shapeString(), mtypeName(t)),
+                        0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
+    }
+    if (keel::StringRef(argName) == "den" && !coerced.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        detail::validateNonZeroDen(coerced.viewDouble(scratch), fn);
+    }
+    return coerced;
 }
 
 bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
@@ -125,15 +145,28 @@ void validateSsBlocks(const Value &a, const Value &b, const Value &c, const Valu
     if (av.numel() > 1u && av.dims().rows() != av.dims().cols())
         blockErr("A", av);
     const keel::usize n = (av.numel() == 0u) ? 0u : av.dims().rows();
-    const keel::usize m = (bv.numel() == 0u) ? 0u : ((bv.numel() == 1u) ? 1u : bv.dims().cols());
-    const keel::usize p = (cv.numel() == 0u) ? 0u : ((cv.numel() == 1u) ? 1u : cv.dims().rows());
-    if (bv.numel() > 1u && bv.dims().rows() != n) blockErr("B", bv);
-    if (cv.numel() > 1u && cv.dims().cols() != n) blockErr("C", cv);
+    const bool bEmpty = (bv.numel() == 0u);
+    const bool cEmpty = (cv.numel() == 0u);
+    keel::usize m = bEmpty ? ((dv.numel() > 0u) ? dv.dims().cols() : 0u)
+                           : ((bv.numel() == 1u) ? 1u : bv.dims().cols());
+    keel::usize p = cEmpty ? ((dv.numel() > 0u) ? dv.dims().rows() : 0u)
+                           : ((cv.numel() == 1u) ? 1u : cv.dims().rows());
+    if (!bEmpty && bv.numel() > 1u && bv.dims().rows() != n) blockErr("B", bv);
+    if (!cEmpty && cv.numel() > 1u && cv.dims().cols() != n) blockErr("C", cv);
     if (dv.numel() > 1u && (dv.dims().rows() != p || dv.dims().cols() != m))
         blockErr("D", dv);
-    bv = expandScalarBlock(bv, n, m, mr);
-    cv = expandScalarBlock(cv, p, n, mr);
-    dv = expandScalarBlock(dv, p ? p : 1u, m ? m : 1u, mr);
+    if (bEmpty && n == 0u)
+        bv = Value::matrix(0u, m, ValueType::DOUBLE, mr);
+    else
+        bv = expandScalarBlock(bv, n, m, mr);
+    if (cEmpty && n == 0u)
+        cv = Value::matrix(p, 0u, ValueType::DOUBLE, mr);
+    else
+        cv = expandScalarBlock(cv, p, n, mr);
+    if (dv.isEmpty())
+        dv = Value::matrix(p ? p : 1u, m ? m : 1u, ValueType::DOUBLE, mr);
+    else
+        dv = expandScalarBlock(dv, p ? p : 1u, m ? m : 1u, mr);
 }
 
 Value copyNumericMat(const Value &m, keel::Allocator *mr)
@@ -190,12 +223,84 @@ Value buildTfCore(const Value &num, const Value &den, keel::f64 ts,
     return detail::wrapLtiObject("tf", keel::move(s), mr);
 }
 
-Value buildZpkCore(const Value &z, const Value &p, keel::f64 k, keel::f64 ts, keel::Allocator *mr)
+keel::String findNvString(const Value &tsArg, keel::ArrayRef<Value> opts,
+                          keel::StringRef wantKey, bool &tsConsumedAsKey)
+{
+    auto eqKey = [](const Value &kVal, keel::StringRef target) {
+        if (!kVal.isText()) return false;
+        keel::String s = kVal.toString();
+        s.to_ascii_lower_in_place();
+        keel::String t = keel::String::from(target);
+        t.to_ascii_lower_in_place();
+        return s == t;
+    };
+    tsConsumedAsKey = tsArg.isText();
+    if (tsConsumedAsKey) {
+        if (eqKey(tsArg, wantKey) && opts.size() >= 1u && opts[0].isText())
+            return opts[0].toString();
+        if (opts.size() >= 3u && eqKey(opts[1], wantKey) && opts[2].isText())
+            return opts[2].toString();
+        return {};
+    }
+    if (opts.size() >= 2u && eqKey(opts[0], wantKey) && opts[1].isText())
+        return opts[1].toString();
+    if (opts.size() >= 4u && eqKey(opts[2], wantKey) && opts[3].isText())
+        return opts[3].toString();
+    return {};
+}
+
+Value buildStaticGainTf(const Value &gainMat, keel::f64 ts, keel::Allocator *mr)
+{
+    const Value gm = copyNumericMat(ssMatArg(gainMat, "tf", "num", mr), mr);
+    const keel::usize ny = gm.dims().rows();
+    const keel::usize nu = gm.dims().cols();
+    Value numC = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+        const keel::usize idx = c * ny + r;
+        if (gm.isComplex())
+            return Value::complexScalar(gm.complexData()[idx], mr);
+        return Value::scalar(gm.doubleData()[idx], mr);
+    });
+    Value denC = Value::cellFromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
+        return Value::scalar(1.0, mr);
+    });
+    Value s = detail::taggedLtiStruct("tf", ts, mr);
+    s.field("num") = keel::move(numC);
+    s.field("den") = keel::move(denC);
+    return detail::wrapLtiObject("tf", keel::move(s), mr);
+}
+
+Value buildZpkCore(const Value &z, const Value &p, const Value &k, keel::f64 ts, keel::Allocator *mr)
 {
     Value s = detail::taggedLtiStruct("zpk", ts, mr);
-    s.field("z") = rowVec(z, mr);
-    s.field("p") = rowVec(p, mr);
-    s.field("k") = Value::scalar(k, mr);
+    const bool mimo = z.isCell() || p.isCell() || k.numel() > 1u;
+    if (!mimo) {
+        s.field("z") = rowVec(z, mr);
+        s.field("p") = rowVec(p, mr);
+        s.field("k") = Value::scalar(k.toScalar(), mr);
+        return detail::wrapLtiObject("zpk", keel::move(s), mr);
+    }
+    const keel::usize ny = z.isCell() ? z.dims().rows() : (p.isCell() ? p.dims().rows() : k.dims().rows());
+    const keel::usize nu = z.isCell() ? z.dims().cols() : (p.isCell() ? p.dims().cols() : k.dims().cols());
+    if ((z.isCell() && (z.dims().rows() != ny || z.dims().cols() != nu))
+        || (p.isCell() && (p.dims().rows() != ny || p.dims().cols() != nu))
+        || (k.numel() > 1u && (k.dims().rows() != ny || k.dims().cols() != nu))) {
+        throw Error("zpk: MIMO Z, P, and K dimensions must match",
+                    0, 0, "zpk", "", "numkit:zpk:mimoSize");
+    }
+    Value zCell = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+        const Value &elem = z.isCell() ? z.cellAt(c * ny + r) : z;
+        return rowVec(elem, mr);
+    });
+    Value pCell = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+        const Value &elem = p.isCell() ? p.cellAt(c * ny + r) : p;
+        return rowVec(elem, mr);
+    });
+    Value kMat = (k.numel() == 1u && (ny > 1u || nu > 1u))
+        ? expandScalarBlock(copyNumericMat(ssMatArg(k, "zpk", "k", mr), mr), ny, nu, mr)
+        : copyNumericMat(ssMatArg(k, "zpk", "k", mr), mr);
+    s.field("z") = keel::move(zCell);
+    s.field("p") = keel::move(pCell);
+    s.field("k") = keel::move(kMat);
     return detail::wrapLtiObject("zpk", keel::move(s), mr);
 }
 
@@ -217,7 +322,7 @@ Value buildSsCore(const Value &a, const Value &b, const Value &c, const Value &d
 Value tf(const Value &num, const Value &den, const Value &ts,
          keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (num.isUnset()) {
         Value s = detail::taggedLtiStruct("tf", 0.0, mr);
         s.field("num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
@@ -242,19 +347,31 @@ Value tf(const Value &num, const Value &den, const Value &ts,
             const Value &d = detail::ltiStruct(num);
             if (detail::isLtiKind(num, "tf"))
                 return num.isObject() ? num : detail::wrapLtiObject("tf", d, mr);
+            const auto io = detail::ltiIoDims(num);
             const Value vFlag[] = {Value::fromString("v", mr)};
-            auto [nOut, dOut] = tfdata<2>(num, keel::ArrayRef<Value>(vFlag, 1u), mr);
+            const auto optSlice = (io.ny == 1u && io.nu == 1u)
+                ? keel::ArrayRef<Value>(vFlag, 1u) : keel::ArrayRef<Value>{};
+            auto [nOut, dOut] = tfdata<2>(num, optSlice, mr);
             return buildTfCore(nOut, dOut, detail::ltiSampleTime(num), false, false, mr);
+        }
+        if ((num.isNumeric() || num.isComplex())
+            && (num.dims().rows() > 1u || num.dims().cols() > 1u)) {
+            return buildStaticGainTf(num, 0.0, mr);
         }
         return buildTfCore(num, Value::scalar(1.0, mr), 0.0, false, false, mr);
     }
-    return buildTfCore(num, den, scalarTsOr(ts, 0.0), false, false, mr);
+    bool tsConsumed = false;
+    const keel::String nvVar = findNvString(ts, opts, "Variable", tsConsumed);
+    const bool delayVar = (nvVar == "z^-1" || nvVar == "q^-1");
+    const keel::f64 defaultTs = (delayVar || nvVar == "z" || nvVar == "q") ? -1.0 : 0.0;
+    const keel::f64 tsVal = tsConsumed ? defaultTs : detail::validateSampleTime(ts, "tf", defaultTs);
+    return buildTfCore(num, den, tsVal, false, delayVar, mr);
 }
 
 Value zpk(const Value &z, const Value &p, const Value &k, const Value &ts,
           keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (z.isUnset()) {
         Value s = detail::taggedLtiStruct("zpk", 0.0, mr);
         s.field("z") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
@@ -267,27 +384,33 @@ Value zpk(const Value &z, const Value &p, const Value &k, const Value &ts,
     if (opts.empty() && k.isUnset() && tryLtiVariable(z, p, ts, false, var, varTs)) {
         return buildZpkCore(Value::scalar(0.0, mr),
                             Value::matrix(0u, 0u, ValueType::DOUBLE, mr),
-                            1.0, varTs, mr);
+                            Value::scalar(1.0, mr), varTs, mr);
     }
     if (p.isUnset()) {
         if (detail::isLtiModel(z)) {
+            const auto io = detail::ltiIoDims(z);
             const Value vFlag[] = {Value::fromString("v", mr)};
-            auto [zv, pv, kv] = zpkdata<3>(z, keel::ArrayRef<Value>(vFlag, 1u), mr);
-            return buildZpkCore(zv, pv, kv.toScalar(), detail::ltiSampleTime(z), mr);
+            const auto optSlice = (io.ny == 1u && io.nu == 1u)
+                ? keel::ArrayRef<Value>(vFlag, 1u) : keel::ArrayRef<Value>{};
+            auto [zv, pv, kv] = zpkdata<3>(z, optSlice, mr);
+            return buildZpkCore(zv, pv, kv, detail::ltiSampleTime(z), mr);
         }
-        return buildZpkCore(Value::matrix(0u, 0u, ValueType::DOUBLE, mr),
-                            Value::matrix(0u, 0u, ValueType::DOUBLE, mr),
-                            z.toScalar(), 0.0, mr);
+        Value emptyVec = Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
+        return buildZpkCore(emptyVec, emptyVec, z, 0.0, mr);
     }
     if (k.isUnset())
         argcheck::checkNargin(2u, 3u, "zpk");
-    return buildZpkCore(z, p, k.toScalar(), scalarTsOr(ts, 0.0), mr);
+    if (!z.isCell() && !p.isCell() && k.numel() != 1u) {
+        throw Error("zpk: scalar gain k is required when z and p are vectors",
+                    0, 0, "zpk", "", "numkit:zpk:gainSize");
+    }
+    return buildZpkCore(z, p, k, detail::validateSampleTime(ts, "zpk", 0.0), mr);
 }
 
 Value ss(const Value &a, const Value &b, const Value &c, const Value &d,
          const Value &ts, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (a.isUnset()) {
         Value s = detail::taggedLtiStruct("ss", 0.0, mr);
         s.field("A") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
@@ -301,18 +424,21 @@ Value ss(const Value &a, const Value &b, const Value &c, const Value &d,
             auto [ao, bo, co, doOut] = ssdata<4>(a, {}, mr);
             return buildSsCore(ao, bo, co, doOut, detail::ltiSampleTime(a), mr);
         }
-        Value emptyMat = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        return buildSsCore(emptyMat, emptyMat, emptyMat, a, 0.0, mr);
+        const Value dm = copyNumericMat(ssMatArg(a, "ss", "D", mr), mr);
+        return buildSsCore(Value::matrix(0u, 0u, ValueType::DOUBLE, mr),
+                           Value::matrix(0u, dm.dims().cols(), ValueType::DOUBLE, mr),
+                           Value::matrix(dm.dims().rows(), 0u, ValueType::DOUBLE, mr),
+                           dm, 0.0, mr);
     }
     if (c.isUnset()) argcheck::checkNargin(2u, 4u, "ss");
     if (d.isUnset()) argcheck::checkNargin(3u, 4u, "ss");
-    return buildSsCore(a, b, c, d, scalarTsOr(ts, 0.0), mr);
+    return buildSsCore(a, b, c, d, detail::validateSampleTime(ts, "ss", 0.0), mr);
 }
 
 Value filt(const Value &num, const Value &den, const Value &ts,
            keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (num.isUnset()) {
         Value s = detail::taggedLtiStruct("tf", -1.0, mr);
         s.field("num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
@@ -322,13 +448,12 @@ Value filt(const Value &num, const Value &den, const Value &ts,
     }
     if (den.isUnset())
         return buildTfCore(num, Value::scalar(1.0, mr), -1.0, true, true, mr);
-    return buildTfCore(num, den, scalarTsOr(ts, -1.0), true, true, mr);
+    return buildTfCore(num, den, detail::validateSampleTime(ts, "filt", -1.0), true, true, mr);
 }
 
 Value frd(const Value &response, const Value &frequency, const Value &ts,
           keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
     if (response.isUnset()) {
         Value s = detail::taggedLtiStruct("frd", 0.0, mr);
         s.field("resp") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
@@ -337,22 +462,47 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
     }
     if (frequency.isUnset())
         argcheck::checkNargin(1u, 2u, "frd");
-    if (response.numel() != frequency.numel())
-        throw Error("frd: response and frequency must have the same length",
-                    0, 0, "frd", "", "numkit:frd:size");
-    Value s = detail::taggedLtiStruct("frd", scalarTsOr(ts, 0.0), mr);
-    const keel::usize n = frequency.numel();
-    if (response.isComplex()) {
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        s.field("resp") = Value::fromCol(response.viewComplex(scratch), mr);
-    } else {
-        Value rv = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
-        response.copyAsDouble(rv.doubleDataMut());
-        s.field("resp") = keel::move(rv);
-    }
-    Value fv = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
+    bool tsConsumed = false;
+    const keel::String freqUnit = findNvString(ts, opts, "FrequencyUnit", tsConsumed);
+    const keel::usize nw = frequency.numel();
+    Value fv = Value::forDimsUninit(Dims(nw, 1u), ValueType::DOUBLE, mr);
     frequency.copyAsDouble(fv.doubleDataMut());
+
+    Value respVal;
+    keel::f64 tsVal = 0.0;
+    if (detail::isLtiModel(response)) {
+        if (detail::isLtiKind(response, "frd"))
+            return response;
+        respVal = freqresp(response, fv, {}, mr);
+        tsVal = tsConsumed ? detail::ltiSampleTime(response)
+                           : detail::validateSampleTime(ts, "frd", detail::ltiSampleTime(response));
+    } else {
+        tsVal = tsConsumed ? 0.0 : detail::validateSampleTime(ts, "frd", 0.0);
+        if (response.dims().ndims() >= 3u) {
+            if (response.dims().pages() != nw)
+                throw Error("frd: 3D response third dimension must match length(frequency)",
+                            0, 0, "frd", "", "numkit:frd:size");
+            respVal = response;
+        } else {
+            if (response.numel() != nw)
+                throw Error("frd: response and frequency must have the same length",
+                            0, 0, "frd", "", "numkit:frd:size");
+            const Dims d3(1u, 1u, nw);
+            if (response.isComplex()) {
+                respVal = Value::forDimsUninit(d3, ValueType::COMPLEX, mr);
+                response.copyAsComplex(respVal.complexDataMut());
+            } else {
+                respVal = Value::forDimsUninit(d3, ValueType::DOUBLE, mr);
+                response.copyAsDouble(respVal.doubleDataMut());
+            }
+        }
+    }
+
+    Value s = detail::taggedLtiStruct("frd", tsVal, mr);
+    s.field("resp") = keel::move(respVal);
     s.field("freq") = keel::move(fv);
+    if (!freqUnit.empty())
+        s.field("FrequencyUnit") = Value::fromString(freqUnit.as_ref(), mr);
     return detail::wrapLtiObject("frd", keel::move(s), mr);
 }
 

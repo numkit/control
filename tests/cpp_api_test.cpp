@@ -190,8 +190,8 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     EXPECT_EQ(wNyq.numel(), 2u);
 
     auto [rLoc, kLoc] = ctrl::rlocus<2>(G, makeRow({0.0, 1.0, 2.0}));
-    EXPECT_EQ(rLoc.dims().rows(), 3u);
-    EXPECT_EQ(rLoc.dims().cols(), 1u);
+    EXPECT_EQ(rLoc.dims().rows(), 1u);
+    EXPECT_EQ(rLoc.dims().cols(), 3u);
     EXPECT_EQ(kLoc.numel(), 3u);
 
     const Value G3 = ctrl::tf(makeRow({2.0}), makeRow({1.0, 3.0, 3.0, 1.0}));

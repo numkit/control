@@ -7,6 +7,7 @@
 #include <keel/complex.h>
 #include <keel/vmath.h>
 #include <stem/control.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -40,11 +41,19 @@ void verifyRiccatiShapes(const Value &a, const Value &b, const Value &q,
 }
 
 void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value &rv,
-                  bool discrete, const char *fn, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+                  keel::ArrayRef<Value> opts, bool discrete, const char *fn,
+                  keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     const Value r = rv.isUnset() ? Value::eye(bv.dims().cols(), ValueType::DOUBLE, mr) : rv;
     keel::usize n = 0u, m = 0u;
     verifyRiccatiShapes(av, bv, qv, r, fn, n, m);
+
+    const bool hasS = opts.size() >= 1u && !opts[0].isUnset() && !opts[0].isEmpty();
+    const bool hasE = opts.size() >= 2u && !opts[1].isUnset() && !opts[1].isEmpty();
+    if (hasS && (opts[0].dims().rows() != n || opts[0].dims().cols() != m))
+        throw Error(keel::format("{}: S must be n x m", fn), 0, 0, fn, "", keel::format("numkit:{}:S", fn));
+    if (hasE && (opts[1].dims().rows() != n || opts[1].dims().cols() != n))
+        throw Error(keel::format("{}: E must be n x n", fn), 0, 0, fn, "", keel::format("numkit:{}:E", fn));
 
     Value xOut = Value::matrix(n, n, ValueType::DOUBLE, mr);
     Value gOut = Value::matrix(m, n, ValueType::DOUBLE, mr);
@@ -56,12 +65,18 @@ void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value
     const keel::MatRef<keel::f64> bRef(bv.viewDouble(scratch), n, m);
     const keel::MatRef<keel::f64> qRef(qv.viewDouble(scratch), n, n);
     const keel::MatRef<keel::f64> rRef(r.viewDouble(scratch), m, m);
+    const keel::MatRef<keel::f64> sRef = hasS ? keel::MatRef<keel::f64>(opts[0].viewDouble(scratch), n, m) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> eRef = hasE ? keel::MatRef<keel::f64>(opts[1].viewDouble(scratch), n, n) : keel::MatRef<keel::f64>{};
     const keel::MutMatRef<keel::f64> xRef(keel::MutArrayRef<keel::f64>(xOut.doubleDataMut(), n * n), n, n);
     const keel::MutMatRef<keel::f64> gRef(keel::MutArrayRef<keel::f64>(gOut.doubleDataMut(), m * n), m, n);
 
-    const auto st = discrete
-        ? stem::control::dare_with_poles(aRef, bRef, qRef, rRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator())
-        : stem::control::care_with_poles(aRef, bRef, qRef, rRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator());
+    const auto st = (hasS || hasE)
+        ? (discrete
+            ? stem::control::dare_general(aRef, bRef, qRef, rRef, sRef, eRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator())
+            : stem::control::care_general(aRef, bRef, qRef, rRef, sRef, eRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator()))
+        : (discrete
+            ? stem::control::dare_with_poles(aRef, bRef, qRef, rRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator())
+            : stem::control::care_with_poles(aRef, bRef, qRef, rRef, xRef, gRef, poles.as_mut_ref(), scratch.allocator()));
 
     if (!st.is_ok()) {
         if (st.code == keel::ErrorCode::Singular && st.os_error == 1)
@@ -92,25 +107,30 @@ void solveLqr(const Value &aOrSys, const Value &bOrQ, const Value &qOrR,
     else if (!bOrQ.isUnset()) total = 2u;
     else if (!aOrSys.isUnset()) total = 1u;
 
-    Value a, b, q, r;
+    Value a, b, q, r, sCross;
     if (!aOrSys.isUnset() && detail::isLtiModel(aOrSys)) {
         argcheck::checkNargin(total, 3u, 4u, fn);
         auto [aMat, bMat, cMat, dMat] = ssdata<4>(aOrSys, {}, mr);
-        (void)cMat;
-        (void)dMat;
+        keel::unused(cMat);
+        keel::unused(dMat);
         a = keel::move(aMat);
         b = keel::move(bMat);
         q = bOrQ;
         r = qOrR;
+        sCross = rOrN;
     } else {
         argcheck::checkNargin(total, 4u, 5u, fn);
         a = aOrSys;
         b = bOrQ;
         q = qOrR;
         r = rOrN;
+        sCross = nOpt;
     }
 
-    auto [x, l, g] = discrete ? dare<3>(a, b, q, r, {}, mr) : care<3>(a, b, q, r, {}, mr);
+    const Value careOpts[1] = {sCross};
+    const auto optsRef = !sCross.isUnset() && !sCross.isEmpty()
+        ? keel::ArrayRef<Value>(careOpts, 1u) : keel::ArrayRef<Value>{};
+    auto [x, l, g] = discrete ? dare<3>(a, b, q, r, optsRef, mr) : care<3>(a, b, q, r, optsRef, mr);
     if (outs.size() >= 1u) outs[0] = keel::move(g);
     if (outs.size() >= 2u) outs[1] = keel::move(x);
     if (outs.size() >= 3u) outs[2] = keel::move(l);
@@ -122,14 +142,14 @@ void care(const Value &a, const Value &b, const Value &q, const Value &r,
           keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::checkNargin(detail::countTotalArgs(a, b, q, r, opts), 3u, "care");
-    solveRiccati(a, b, q, r, /*discrete=*/false, "care", outs, mr);
+    solveRiccati(a, b, q, r, opts, /*discrete=*/false, "care", outs, mr);
 }
 
 void dare(const Value &a, const Value &b, const Value &q, const Value &r,
           keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::checkNargin(detail::countTotalArgs(a, b, q, r, opts), 3u, "dare");
-    solveRiccati(a, b, q, r, /*discrete=*/true, "dare", outs, mr);
+    solveRiccati(a, b, q, r, opts, /*discrete=*/true, "dare", outs, mr);
 }
 
 void lqr(const Value &aOrSys, const Value &bOrQ, const Value &qOrR, const Value &rOrN,

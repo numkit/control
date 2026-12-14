@@ -22,10 +22,10 @@ constexpr BuiltinEntry kControlBuiltins[] = {
     entry<"filt", &filt, 0u>(),
     entry<"frd",  &frd,  0u>(),
 
-    entryMultiOpts<"tfdata",  1u, 1u, 2u, &tfdata>(),
-    entryMultiOpts<"zpkdata", 1u, 1u, 3u, &zpkdata>(),
-    entryMultiOpts<"ssdata",  1u, 1u, 4u, &ssdata>(),
-    entryMultiOpts<"frdata",  1u, 1u, 2u, &frdata>(),
+    entryMultiOpts<"tfdata",  1u, 1u, 3u, &tfdata>(),
+    entryMultiOpts<"zpkdata", 1u, 1u, 4u, &zpkdata>(),
+    entryMultiOpts<"ssdata",  1u, 1u, 5u, &ssdata>(),
+    entryMultiOpts<"frdata",  1u, 1u, 3u, &frdata>(),
     entryMulti<"ord2", 2u, 2u, 4u, &ord2>(),
 
     entry<"ss2ss",   &ss2ss,   2u>(),
@@ -43,7 +43,7 @@ constexpr BuiltinEntry kControlBuiltins[] = {
     entry<"isstable", &isstable, 1u>(),
     entry<"order",    &order>(),
     entry<"pole",     &pole, 1u>(),
-    entry<"zero",     &zero, 1u>(),
+    entryMultiOpts<"zero", 1u, 1u, 2u, &zero>(),
     entryMulti<"damp", 1u, 2u, 3u, &damp>(),
     entryMultiOpts<"pzmap", 1u, 1u, 2u, &pzmap>(),
     entry<"isstatic", &isstatic, 1u>(),
@@ -60,7 +60,7 @@ constexpr BuiltinEntry kControlBuiltins[] = {
     entryMultiOpts<"lsim",        2u, 4u, 3u, &lsim>(),
 
     entry<"evalfr",   &evalfr>(),
-    entry<"freqresp", &freqresp, 1u>(),
+    entryMultiOpts<"freqresp", 1u, 2u, 2u, &freqresp>(),
     entryMultiOpts<"bode",    0u, 2u, 3u, &bode>(),
     entryMultiOpts<"nyquist", 0u, 2u, 3u, &nyquist>(),
     entryMultiOpts<"rlocus",  0u, 2u, 2u, &rlocus>(),
@@ -68,7 +68,7 @@ constexpr BuiltinEntry kControlBuiltins[] = {
     entry<"dcgain",    &dcgain,    1u>(),
     entryMultiOpts<"margin", 0u, 1u, 4u, &margin>(),
     entry<"stepinfo",  &stepinfo,  1u>(),
-    entry<"hinfnorm",  &hinfnorm,  1u>(),
+    entryMulti<"hinfnorm", 1u, 3u, 2u, &hinfnorm>(),
     entry<"allmargin", &allmargin, 1u>(),
 
     entryMulti<"c2d", 2u, 3u, 2u, &c2d>(),
@@ -79,7 +79,7 @@ constexpr BuiltinEntry kControlBuiltins[] = {
     entry<"gram", &gram>(),
     entryMultiOpts<"covar", 2u, 2u, 2u, &covar>(),
     entry<"acker", &acker>(),
-    entry<"place", &place>(),
+    entryMulti<"place", 3u, 3u, 2u, &place>(),
 
     entry<"lyap",  &lyap,  2u>(),
     entry<"dlyap", &dlyap, 2u>(),

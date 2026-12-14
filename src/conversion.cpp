@@ -124,6 +124,10 @@ void zp2tf(const Value &z, const Value &p, const Value &k,
         num = Value::matrix(1u, 1u, ValueType::DOUBLE, mr);
         num.doubleDataMut()[0] = 1.0;
     }
+    if (den.numel() == 0u) {
+        den = Value::matrix(1u, 1u, ValueType::DOUBLE, mr);
+        den.doubleDataMut()[0] = 1.0;
+    }
 
     const keel::f64 kVal = k.toScalar();
     num = numkit::scaleRealOrComplexRow(num, kVal, mr);

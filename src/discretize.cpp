@@ -4,6 +4,7 @@
 
 #include <keel/algo.h>
 #include <stem/control.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -57,9 +58,11 @@ void validateC2d(const Value &sys, keel::f64 ts, keel::StringRef method)
         throw Error("c2d: input system is already discrete (Ts > 0)",
                     0, 0, "c2d", "", "numkit:c2d:already_discrete");
     if (!method.empty() && method != "zoh" && method != "foh"
-        && method != "tustin" && method != "tutsin" && method != "bilinear")
-        throw Error("c2d: method must be 'zoh', 'foh', or 'tustin'",
+        && method != "tustin" && method != "tutsin" && method != "bilinear"
+        && method != "matched") {
+        throw Error("c2d: method must be 'zoh', 'foh', 'tustin', or 'matched'",
                     0, 0, "c2d", "", "numkit:c2d:method");
+    }
 }
 
 void validateD2c(const Value &sys, keel::StringRef method)
@@ -72,32 +75,33 @@ void validateD2c(const Value &sys, keel::StringRef method)
                     0, 0, "d2c", "", "numkit:d2c:already_continuous");
     const bool isZoh = method.empty() || method == "zoh";
     const bool isTustin = method == "tustin" || method == "bilinear";
-    if (!isZoh && !isTustin)
-        throw Error("d2c: method must be 'zoh' or 'tustin'",
+    const bool isMatched = method == "matched";
+    if (!isZoh && !isTustin && !isMatched)
+        throw Error("d2c: method must be 'zoh', 'tustin', or 'matched'",
                     0, 0, "d2c", "", "numkit:d2c:method");
+}
+
+Value packMimoDiscretized(keel::ArrayRef<keel::f64> ad, keel::ArrayRef<keel::f64> bd,
+                          keel::ArrayRef<keel::f64> cd, keel::ArrayRef<keel::f64> dd,
+                          keel::usize n, keel::usize ny, keel::usize nu, keel::f64 ts,
+                          const Value *gVal, keel::Allocator *mr)
+{
+    Value adV = Value::fromMdRef(keel::MatRef<keel::f64>(ad, n, n), mr);
+    Value bdV = Value::fromMdRef(keel::MatRef<keel::f64>(bd, n, nu), mr);
+    Value cdV = Value::fromMdRef(keel::MatRef<keel::f64>(cd, ny, n), mr);
+    Value ddV = Value::fromMdRef(keel::MatRef<keel::f64>(dd, ny, nu), mr);
+    Value res = ss(adV, bdV, cdV, ddV, Value::scalar(ts, mr), {}, mr);
+    if (gVal) {
+        if (Value *rd = detail::ltiDataMutPtr(res))
+            rd->field("G") = *gVal;
+    }
+    return res;
 }
 
 Value c2dMimoSs(const Value &sys, keel::f64 ts, keel::StringRef method, keel::Allocator *mr)
 {
-    const Value &sd = detail::ltiStruct(sys);
-    const Value &av = sd.field("A");
-    const Value &bv = sd.field("B");
-    const Value &cv = sd.field("C");
-    const Value &dv = sd.field("D");
-    const keel::usize n = av.dims().rows();
-    const keel::usize nu = bv.dims().cols();
-    const keel::usize ny = cv.dims().rows();
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto aArr = av.viewDouble(scratch);
-    const auto bArr = bv.viewDouble(scratch);
-    const auto cArr = cv.viewDouble(scratch);
-    keel::Array<keel::f64> dArr(ny * nu, 0.0, mr);
-    if (dv.numel() == ny * nu && ny > 0u && nu > 0u)
-        dv.copyAsDouble(dArr.data());
-    else if (dv.numel() == 1u && ny > 0u && nu > 0u)
-        keel::fill_n(dArr.data(), ny * nu, dv.toScalar());
-
+    const auto m = detail::extractMimoSs(sys, "c2d", false, mr);
+    const keel::usize n = m.n, nu = m.nu, ny = m.ny;
     keel::Array<keel::f64> ad(n * n, 0.0, mr);
     keel::Array<keel::f64> bd(n * nu, 0.0, mr);
     keel::Array<keel::f64> cd(ny * n, 0.0, mr);
@@ -107,52 +111,59 @@ Value c2dMimoSs(const Value &sys, keel::f64 ts, keel::StringRef method, keel::Al
 
     if (method.empty() || method == "zoh") {
         if (n > 0u && nu > 0u) {
-            (void)stem::control::c2d_zoh(
-                keel::MatRef<keel::f64>(aArr, n, n),
-                keel::MatRef<keel::f64>(bArr, n, nu),
+            keel::discard(stem::control::c2d_zoh(
+                keel::MatRef<keel::f64>(m.a.as_ref(), n, n),
+                keel::MatRef<keel::f64>(m.b.as_ref(), n, nu),
                 ts,
                 keel::MutMatRef<keel::f64>(ad.as_mut_ref(), n, n),
                 keel::MutMatRef<keel::f64>(bd.as_mut_ref(), n, nu),
-                mr);
+                mr));
         } else if (n > 0u) {
             keel::Array<keel::f64> bZero(n, 0.0, mr);
             keel::Array<keel::f64> bdZero(n, 0.0, mr);
-            (void)stem::control::c2d_zoh(
-                keel::MatRef<keel::f64>(aArr, n, n),
+            keel::discard(stem::control::c2d_zoh(
+                keel::MatRef<keel::f64>(m.a.as_ref(), n, n),
                 keel::MatRef<keel::f64>(bZero.as_ref(), n, 1u),
                 ts,
                 keel::MutMatRef<keel::f64>(ad.as_mut_ref(), n, n),
                 keel::MutMatRef<keel::f64>(bdZero.as_mut_ref(), n, 1u),
-                mr);
+                mr));
         }
-        if (ny * n > 0u) keel::copy_n(cArr.data(), ny * n, cd.data());
-        dd = dArr.clone();
+        if (ny * n > 0u) keel::copy_n(m.c.data(), ny * n, cd.data());
+        dd = m.d.clone();
     } else if (n == 0u) {
-        dd = dArr.clone();
+        dd = m.d.clone();
+    } else if (method == "tustin" || method == "tutsin" || method == "bilinear") {
+        if (!stem::control::c2d_tustin(
+                keel::MatRef<keel::f64>(m.a.as_ref(), n, n),
+                (nu > 0u) ? keel::MatRef<keel::f64>(m.b.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
+                (ny > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), ny, n) : keel::MatRef<keel::f64>{},
+                (ny > 0u && nu > 0u) ? keel::MatRef<keel::f64>(m.d.as_ref(), ny, nu) : keel::MatRef<keel::f64>{},
+                ts,
+                keel::MutMatRef<keel::f64>(ad.as_mut_ref(), n, n),
+                (nu > 0u) ? keel::MutMatRef<keel::f64>(bd.as_mut_ref(), n, nu) : keel::MutMatRef<keel::f64>{},
+                (ny > 0u) ? keel::MutMatRef<keel::f64>(cd.as_mut_ref(), ny, n) : keel::MutMatRef<keel::f64>{},
+                (ny > 0u && nu > 0u) ? keel::MutMatRef<keel::f64>(dd.as_mut_ref(), ny, nu) : keel::MutMatRef<keel::f64>{},
+                mr).is_ok()) {
+            throw Error("c2d (tustin): I - A*Ts/2 is singular", 0, 0, "c2d", "", "numkit:c2d:singular");
+        }
     } else {
-        (void)stem::control::c2d_foh(
-            keel::MatRef<keel::f64>(aArr, n, n),
-            (nu > 0u) ? keel::MatRef<keel::f64>(bArr, n, nu) : keel::MatRef<keel::f64>{},
-            (ny > 0u) ? keel::MatRef<keel::f64>(cArr, ny, n) : keel::MatRef<keel::f64>{},
-            (ny > 0u && nu > 0u) ? keel::MatRef<keel::f64>(dArr.as_ref(), ny, nu) : keel::MatRef<keel::f64>{},
+        keel::discard(stem::control::c2d_foh(
+            keel::MatRef<keel::f64>(m.a.as_ref(), n, n),
+            (nu > 0u) ? keel::MatRef<keel::f64>(m.b.as_ref(), n, nu) : keel::MatRef<keel::f64>{},
+            (ny > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), ny, n) : keel::MatRef<keel::f64>{},
+            (ny > 0u && nu > 0u) ? keel::MatRef<keel::f64>(m.d.as_ref(), ny, nu) : keel::MatRef<keel::f64>{},
             ts,
             keel::MutMatRef<keel::f64>(ad.as_mut_ref(), n, n),
             (nu > 0u) ? keel::MutMatRef<keel::f64>(bd.as_mut_ref(), n, nu) : keel::MutMatRef<keel::f64>{},
             (ny > 0u) ? keel::MutMatRef<keel::f64>(cd.as_mut_ref(), ny, n) : keel::MutMatRef<keel::f64>{},
             (ny > 0u && nu > 0u) ? keel::MutMatRef<keel::f64>(dd.as_mut_ref(), ny, nu) : keel::MutMatRef<keel::f64>{},
             keel::MutMatRef<keel::f64>(gRef, n, n + nu),
-            mr);
+            mr));
     }
 
-    Value adV = Value::fromMdRef(keel::MatRef<keel::f64>(ad.as_ref(), n, n), mr);
-    Value bdV = Value::fromMdRef(keel::MatRef<keel::f64>(bd.as_ref(), n, nu), mr);
-    Value cdV = (method.empty() || method == "zoh")
-              ? cv : Value::fromMdRef(keel::MatRef<keel::f64>(cd.as_ref(), ny, n), mr);
-    Value ddV = Value::fromMdRef(keel::MatRef<keel::f64>(dd.as_ref(), ny, nu), mr);
-    Value res = ss(adV, bdV, cdV, ddV, Value::scalar(ts, mr), {}, mr);
-    if (Value *rd = detail::ltiDataMutPtr(res))
-        rd->field("G") = keel::move(gVal);
-    return res;
+    return packMimoDiscretized(ad.as_ref(), bd.as_ref(), cd.as_ref(), dd.as_ref(),
+                               n, ny, nu, ts, &gVal, mr);
 }
 
 } // namespace
@@ -178,8 +189,25 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
     const keel::String method = parseMethodString(methodVal);
     validateC2d(sys, ts, method.as_ref());
 
+    const auto io = detail::ltiIoDims(sys);
+    const keel::StringRef k = detail::ltiKindOf(sys);
+    const keel::StringRef origKind = !k.empty() ? k : keel::StringRef("ss");
+
     Value res;
-    if (detail::isLtiKind(sys, "ss") && (method.empty() || method == "zoh" || method == "foh")) {
+    if (method == "matched") {
+        if (io.ny != 1u || io.nu != 1u)
+            throw Error("c2d (matched): only SISO models supported", 0, 0, "c2d", "", "numkit:c2d:mimo");
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto [num, den] = detail::extractOpenLoopNumDen(sys, "c2d", scratch.allocator());
+        const auto mres = stem::control::c2d_matched(num.as_ref(), den.as_ref(), ts, scratch.allocator());
+        if (!mres.is_ok())
+            throw Error("c2d (matched): failed to match poles/zeros", 0, 0, "c2d", "", "numkit:c2d:matched");
+        Value tfVal = tf(Value::fromRow(mres->num.as_ref(), mr), Value::fromRow(mres->den.as_ref(), mr),
+                         Value::scalar(ts, mr), {}, mr);
+        res = (origKind == "zpk") ? zpk(tfVal, Value(), Value(), Value(), {}, mr)
+            : (origKind == "ss" ? ss(tfVal, Value(), Value(), Value(), Value(), {}, mr) : tfVal);
+    } else if (io.ny > 1u || io.nu > 1u
+               || (detail::isLtiKind(sys, "ss") && (method.empty() || method == "zoh" || method == "foh"))) {
         res = c2dMimoSs(sys, ts, method.as_ref(), mr);
     } else {
         const detail::SisoSsData s = detail::extractSisoSs(sys, "c2d", mr);
@@ -192,13 +220,13 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
 
         if (method.empty() || method == "zoh") {
             if (s.n > 0u) {
-                (void)stem::control::c2d_zoh(
+                keel::discard(stem::control::c2d_zoh(
                     keel::MatRef<keel::f64>(s.a.as_ref(), s.n, s.n),
                     keel::MatRef<keel::f64>(s.b.as_ref(), s.n, 1u),
                     ts,
                     keel::MutMatRef<keel::f64>(ad.as_mut_ref(), s.n, s.n),
                     keel::MutMatRef<keel::f64>(bd.as_mut_ref(), s.n, 1u),
-                    mr);
+                    mr));
             }
             cd = s.c.clone();
         } else if (method == "tustin" || method == "tutsin" || method == "bilinear") {
@@ -220,7 +248,7 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
             }
         } else {
             if (s.n > 0u) {
-                (void)stem::control::c2d_foh(
+                keel::discard(stem::control::c2d_foh(
                     keel::MatRef<keel::f64>(s.a.as_ref(), s.n, s.n),
                     keel::MatRef<keel::f64>(s.b.as_ref(), s.n, 1u),
                     keel::MatRef<keel::f64>(s.c.as_ref(), 1u, s.n),
@@ -230,12 +258,10 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
                     keel::MutMatRef<keel::f64>(bd.as_mut_ref(), s.n, 1u),
                     keel::MutMatRef<keel::f64>(cd.as_mut_ref(), 1u, s.n),
                     keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(dOut, 1u), 1u, 1u),
-                    {}, mr);
+                    {}, mr));
                 dd = dOut[0];
             }
         }
-        const keel::StringRef k = detail::ltiKindOf(sys);
-        const keel::StringRef origKind = !k.empty() ? k : keel::StringRef("ss");
         res = packDiscretized(ad.as_ref(), bd.as_ref(), cd.as_ref(), dd, s.n, ts, origKind, mr);
     }
 
@@ -249,14 +275,51 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
 
 Value d2c(const Value &sys, const Value &methodVal, const Value &opt, keel::Allocator *mr)
 {
-    (void)opt;
+    keel::unused(opt);
     const keel::String method = parseMethodString(methodVal);
     validateD2c(sys, method.as_ref());
-    const detail::SisoSsData s = detail::extractSisoSs(sys, "d2c", mr);
-    const bool isZoh = method.empty() || method == "zoh";
+    const keel::f64 ts = detail::ltiSampleTime(sys);
+    const auto io = detail::ltiIoDims(sys);
     const keel::StringRef k = detail::ltiKindOf(sys);
     const keel::StringRef origKind = !k.empty() ? k : keel::StringRef("ss");
 
+    if (method == "matched") {
+        if (io.ny != 1u || io.nu != 1u)
+            throw Error("d2c (matched): only SISO models supported", 0, 0, "d2c", "", "numkit:d2c:mimo");
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto [num, den] = detail::extractOpenLoopNumDen(sys, "d2c", scratch.allocator());
+        const auto mres = stem::control::d2c_matched(num.as_ref(), den.as_ref(), ts, scratch.allocator());
+        if (!mres.is_ok())
+            throw Error("d2c (matched): failed to convert poles/zeros (negative real pole or origin pole)",
+                        0, 0, "d2c", "", "numkit:d2c:singular");
+        Value tfVal = tf(Value::fromRow(mres->num.as_ref(), mr), Value::fromRow(mres->den.as_ref(), mr),
+                         Value::scalar(0.0, mr), {}, mr);
+        if (origKind == "zpk") return zpk(tfVal, Value(), Value(), Value(), {}, mr);
+        if (origKind == "ss") return ss(tfVal, Value(), Value(), Value(), Value(), {}, mr);
+        return tfVal;
+    }
+
+    const bool isZoh = method.empty() || method == "zoh";
+    if (io.ny > 1u || io.nu > 1u) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto m = detail::extractMimoSs(sys, "d2c", false, scratch.allocator());
+        if (m.n == 0u) {
+            return packMimoDiscretized({}, {}, {}, m.d.as_ref(), 0u, m.ny, m.nu, 0.0, nullptr, mr);
+        }
+        const auto aRef = keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n);
+        const auto bRef = (m.nu > 0u) ? keel::MatRef<keel::f64>(m.b.as_ref(), m.n, m.nu) : keel::MatRef<keel::f64>{};
+        const auto cRef = (m.ny > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n) : keel::MatRef<keel::f64>{};
+        const auto dRef = (m.ny > 0u && m.nu > 0u) ? keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu) : keel::MatRef<keel::f64>{};
+        const auto res = isZoh
+            ? stem::control::d2c_zoh_mimo(aRef, bRef, cRef, dRef, ts, mr)
+            : stem::control::d2c_tustin_mimo(aRef, bRef, cRef, dRef, ts, mr);
+        if (!res.is_ok())
+            throw Error("d2c: discrete-to-continuous MIMO conversion failed (singular)", 0, 0, "d2c", "", "numkit:d2c:singular");
+        return packMimoDiscretized(res->a.as_ref(), res->b.as_ref(), res->c.as_ref(), res->d.as_ref(),
+                                   res->n, res->ny, res->nu, 0.0, nullptr, mr);
+    }
+
+    const detail::SisoSsData s = detail::extractSisoSs(sys, "d2c", mr);
     if (s.n == 0u)
         return packDiscretized({}, {}, {}, s.d, 0u, 0.0, origKind, mr);
 

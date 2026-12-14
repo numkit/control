@@ -93,7 +93,7 @@ NUMKIT_CONTROL_API void install(PluginContext &ctx);
 /// @brief Extract numerator and denominator from an LTI model (`[num, den] = tfdata(sys[, 'v'])`).
 /// @param sys   LTI model (`tf`, `zpk`, or `ss`).
 /// @param opts  Optional `'v'` flag and trailing options.
-/// @param outs  Output slice `[num[, den]]`.
+/// @param outs  Output slice `[num[, den[, Ts]]]`.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 NUMKIT_CONTROL_API void tfdata(const Value &sys, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
@@ -106,13 +106,13 @@ NUMKIT_CONTROL_API void tfdata(const Value &sys, keel::ArrayRef<Value> opts, kee
     Value out; tfdata(sys, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref tfdata returning `[num, den]`.
-/// @tparam N    Output arity (`2`).
+/// @brief Typed multi-output @ref tfdata returning `[num, den]` or `[num, den, Ts]`.
+/// @tparam N    Output arity in `[2, 3]`.
 /// @param sys   LTI model (`tf`, `zpk`, or `ss`).
 /// @param opts  Optional `'v'` flag and trailing options.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Structured tuple `[num, den]`.
-template <keel::usize N> requires (N == 2u)
+/// @return      Structured tuple `[num, den]` or `[num, den, Ts]`.
+template <keel::usize N> requires (N >= 2u && N <= 3u)
 [[nodiscard]] inline ValueOut<N> tfdata(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
     Value buf[N]; tfdata(sys, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -133,13 +133,13 @@ NUMKIT_CONTROL_API void zpkdata(const Value &sys, keel::ArrayRef<Value> opts, ke
     Value out; zpkdata(sys, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref zpkdata returning `[z, p]` or `[z, p, k]`.
-/// @tparam N    Output arity in `[2, 3]`.
+/// @brief Typed multi-output @ref zpkdata returning `[z, p]`, `[z, p, k]`, or `[z, p, k, Ts]`.
+/// @tparam N    Output arity in `[2, 4]`.
 /// @param sys   LTI model (`tf`, `zpk`, or `ss`).
 /// @param opts  Optional `'v'` flag and trailing options.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Structured tuple of zeros, poles, and optional gain.
-template <keel::usize N> requires (N >= 2u && N <= 3u)
+/// @return      Structured tuple of zeros, poles, gain, and optional sample time.
+template <keel::usize N> requires (N >= 2u && N <= 4u)
 [[nodiscard]] inline ValueOut<N> zpkdata(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
     Value buf[N]; zpkdata(sys, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -160,13 +160,13 @@ NUMKIT_CONTROL_API void ssdata(const Value &sys, keel::ArrayRef<Value> opts, kee
     Value out; ssdata(sys, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref ssdata returning `[A, B]`, `[A, B, C]`, or `[A, B, C, D]`.
-/// @tparam N    Output arity in `[2, 4]`.
+/// @brief Typed multi-output @ref ssdata returning `[A, B]`, `[A, B, C]`, `[A, B, C, D]`, or `[A, B, C, D, Ts]`.
+/// @tparam N    Output arity in `[2, 5]`.
 /// @param sys   LTI model (`tf`, `zpk`, or `ss`).
 /// @param opts  Optional trailing arguments.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Structured tuple of state-space matrices.
-template <keel::usize N> requires (N >= 2u && N <= 4u)
+/// @return      Structured tuple of state-space matrices and optional sample time.
+template <keel::usize N> requires (N >= 2u && N <= 5u)
 [[nodiscard]] inline ValueOut<N> ssdata(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
     Value buf[N]; ssdata(sys, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -187,13 +187,13 @@ NUMKIT_CONTROL_API void frdata(const Value &sys, keel::ArrayRef<Value> opts, kee
     Value out; frdata(sys, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref frdata returning `[resp, freq]`.
-/// @tparam N    Output arity (`2`).
+/// @brief Typed multi-output @ref frdata returning `[resp, freq]` or `[resp, freq, Ts]`.
+/// @tparam N    Output arity in `[2, 3]`.
 /// @param sys   `frd` model object.
 /// @param opts  Optional `'v'` flag and trailing arguments.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Structured tuple `[resp, freq]`.
-template <keel::usize N> requires (N == 2u)
+/// @return      Structured tuple `[resp, freq]` or `[resp, freq, Ts]`.
+template <keel::usize N> requires (N >= 2u && N <= 3u)
 [[nodiscard]] inline ValueOut<N> frdata(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
     Value buf[N]; frdata(sys, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -420,12 +420,32 @@ template <keel::usize N> requires (N == 2u)
 /// @return      Column vector of poles.
 [[nodiscard]] NUMKIT_CONTROL_API Value pole(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
-/// @brief Compute SISO transmission zeros (`zero(sys)`).
+/// @brief Compute SISO transmission zeros and gain (`[z, gain] = zero(sys)`).
+/// @param sys   LTI model (`tf`, `zpk`, or `ss`).
+/// @param opts  Optional trailing arguments.
+/// @param outs  Output slice `[z[, gain]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_CONTROL_API void zero(const Value &sys, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param sys   LTI model (`tf`, `zpk`, or `ss`).
 /// @param opts  Optional trailing arguments.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 /// @return      Column vector of zeros.
-[[nodiscard]] NUMKIT_CONTROL_API Value zero(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value zero(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
+    Value out; zero(sys, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref zero returning `[z, gain]`.
+/// @tparam N    Output arity (`2`).
+/// @param sys   LTI model (`tf`, `zpk`, or `ss`).
+/// @param opts  Optional trailing arguments.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[z, gain]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> zero(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
+    Value buf[N]; zero(sys, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Natural frequencies and damping ratios of system poles (`[wn, zeta, p] = damp(sys)`).
 /// @param sys   LTI model (`tf`, `zpk`, `ss`) or square matrix.
@@ -662,13 +682,35 @@ template <keel::usize N> requires (N >= 2u && N <= 3u)
 /// @return     Complex scalar response `H`.
 [[nodiscard]] NUMKIT_CONTROL_API Value evalfr(const Value &sys, const Value &f, keel::Allocator *mr = nullptr);
 
-/// @brief Evaluate frequency response over a frequency vector (`freqresp(sys[, w])`).
-/// @param sys   LTI model (`tf`, `zpk`, or `ss`).
+/// @brief Evaluate frequency response over a frequency vector (`[H, wout] = freqresp(sys[, w])`).
+/// @param sys   LTI model (`tf`, `zpk`, `ss`, or `frd`).
+/// @param w     Optional frequency vector in rad/s (auto-generated when empty/unset).
+/// @param opts  Optional trailing arguments.
+/// @param outs  Output slice `[H[, wout]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_CONTROL_API void freqresp(const Value &sys, const Value &w, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param sys   LTI model (`tf`, `zpk`, `ss`, or `frd`).
 /// @param w     Optional frequency vector in rad/s (auto-generated when empty/unset).
 /// @param opts  Optional trailing arguments.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Complex response vector `H`.
-[[nodiscard]] NUMKIT_CONTROL_API Value freqresp(const Value &sys, const Value &w = Value(), keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+/// @return      Frequency response array `H`.
+[[nodiscard]] inline Value freqresp(const Value &sys, const Value &w = Value(), keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
+    Value out; freqresp(sys, w, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref freqresp returning `[H, wout]`.
+/// @tparam N    Output arity (`2`).
+/// @param sys   LTI model (`tf`, `zpk`, `ss`, or `frd`).
+/// @param w     Optional frequency vector in rad/s (auto-generated when empty/unset).
+/// @param opts  Optional trailing arguments.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[H, wout]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> freqresp(const Value &sys, const Value &w = Value(), keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) {
+    Value buf[N]; freqresp(sys, w, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Bode magnitude and phase response (`[mag, phase, w] = bode(sys[, w])`).
 /// @param sys   LTI model (or numerator polynomial when \p w is denominator).
@@ -810,13 +852,35 @@ template <keel::usize N> requires (N >= 2u && N <= 4u)
 /// @return      Struct with margin arrays and closed-loop `Stable` flag.
 [[nodiscard]] NUMKIT_CONTROL_API Value allmargin(const Value &sys, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
-/// @brief H-infinity norm of an LTI model (`hinfnorm(sys[, tol[, opt]])`).
+/// @brief H-infinity norm and peak frequency of an LTI model (`[g, fpeak] = hinfnorm(sys[, tol[, opt]])`).
+/// @param sys   LTI model (`tf`, `zpk`, `ss`) or static gain scalar.
+/// @param tol   Optional relative tolerance (`> 0`).
+/// @param opt   Optional solver options argument.
+/// @param outs  Output slice `[g[, fpeak]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_CONTROL_API void hinfnorm(const Value &sys, const Value &tol, const Value &opt, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param sys  LTI model (`tf`, `zpk`, `ss`) or static gain scalar.
 /// @param tol  Optional tolerance argument.
 /// @param opt  Optional solver options argument.
 /// @param mr   Memory resource for output allocation (`nullptr` for process default).
 /// @return     Scalar peak gain (or `[g, g, 0]` for scalar static input).
-[[nodiscard]] NUMKIT_CONTROL_API Value hinfnorm(const Value &sys, const Value &tol = Value(), const Value &opt = Value(), keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value hinfnorm(const Value &sys, const Value &tol = Value(), const Value &opt = Value(), keel::Allocator *mr = nullptr) {
+    Value out; hinfnorm(sys, tol, opt, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref hinfnorm returning `[g, fpeak]`.
+/// @tparam N    Output arity (`2`).
+/// @param sys   LTI model (`tf`, `zpk`, `ss`) or static gain scalar.
+/// @param tol   Optional tolerance argument.
+/// @param opt   Optional solver options argument.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[g, fpeak]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> hinfnorm(const Value &sys, const Value &tol = Value(), const Value &opt = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; hinfnorm(sys, tol, opt, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 // ── Sample-Time Discretization ───────────────────────────────────────────────
 
@@ -919,13 +983,35 @@ template <keel::usize N> requires (N == 2u)
 /// @return    Feedback gain row `K` (`1 x n`).
 [[nodiscard]] NUMKIT_CONTROL_API Value acker(const Value &a, const Value &b, const Value &p, keel::Allocator *mr = nullptr);
 
-/// @brief SISO pole-placement gain assignment (`place(A, B, p)`).
+/// @brief Pole-placement gain assignment (`[K, prec] = place(A, B, p)`).
+/// @param a     State matrix (`n x n`).
+/// @param b     Input matrix (`n x m`).
+/// @param p     Desired closed-loop poles vector (length `n`).
+/// @param outs  Output slice `[K[, prec]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_CONTROL_API void place(const Value &a, const Value &b, const Value &p, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param a   State matrix (`n x n`).
-/// @param b   Input vector (`n x 1`).
+/// @param b   Input matrix (`n x m`).
 /// @param p   Desired closed-loop poles vector (length `n`).
 /// @param mr  Memory resource for output allocation (`nullptr` for process default).
-/// @return    Feedback gain row `K` (`1 x n`).
-[[nodiscard]] NUMKIT_CONTROL_API Value place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr = nullptr);
+/// @return    Feedback gain matrix `K` (`m x n`).
+[[nodiscard]] inline Value place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr = nullptr) {
+    Value out; place(a, b, p, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref place returning `[K, prec]`.
+/// @tparam N  Output arity (`2`).
+/// @param a   State matrix (`n x n`).
+/// @param b   Input matrix (`n x m`).
+/// @param p   Desired closed-loop poles vector (length `n`).
+/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @return    Structured tuple `[K, prec]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr = nullptr) {
+    Value buf[N]; place(a, b, p, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Solve continuous-time Lyapunov equation `A*X + X*A^T + Q = 0` (`lyap(A, Q)`).
 /// @param a     State matrix (`n x n`).

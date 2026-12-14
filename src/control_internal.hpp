@@ -214,95 +214,38 @@ struct SisoSsData
     keel::f64 ts = 0.0;
 };
 
-inline SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
+struct LtiIoDims
 {
-    if (!isLtiModel(sys)) {
-        throw Error(keel::format("{}: input 1 (sys) must be an LTI model (tf/zpk/ss)", fn),
-                    0, 0, fn, "", keel::format("numkit:{}:kind", fn));
-    }
-    const Value &d = ltiStruct(sys);
-    const keel::StringRef k = ltiKindOf(sys);
-    Value av, bv, cv, dv;
-    if (k == "ss") {
-        av = d.field("A");
-        bv = d.field("B");
-        cv = d.field("C");
-        dv = d.field("D");
-    } else if (k == "tf") {
-        auto [aOut, bOut, cOut, dOut] = tf2ss<4>(d.field("num"), d.field("den"), mr);
-        av = keel::move(aOut);
-        bv = keel::move(bOut);
-        cv = keel::move(cOut);
-        dv = keel::move(dOut);
-    } else if (k == "zpk") {
-        auto [num, den] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
-        auto [aOut, bOut, cOut, dOut] = tf2ss<4>(num, den, mr);
-        av = keel::move(aOut);
-        bv = keel::move(bOut);
-        cv = keel::move(cOut);
-        dv = keel::move(dOut);
-    } else {
-        throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
-                    0, 0, fn, "", keel::format("numkit:{}:kind", fn));
-    }
-    SisoSsData out;
-    out.n = av.dims().rows();
-    out.ts = ltiSampleTime(sys);
-    out.a = av.toDoubleArray(mr);
-    out.b = bv.toDoubleArray(mr);
-    out.c = cv.toDoubleArray(mr);
-    out.d = (dv.numel() == 0u) ? 0.0 : dv.toScalar();
-    return out;
-}
+    keel::usize ny = 1u;
+    keel::usize nu = 1u;
+};
 
-inline keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
-extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
+struct MimoSsValues
 {
-    if (isLtiModel(sys)) {
-        const Value &d = ltiStruct(sys);
-        const keel::StringRef k = ltiKindOf(sys);
-        if (k == "tf")
-            return {d.field("num").toDoubleArray(mr), d.field("den").toDoubleArray(mr)};
-        if (k == "zpk") {
-            auto [num, den] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
-            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
-        }
-        if (k == "ss") {
-            auto [num, den] = ss2tf<2>(d.field("A"), d.field("B"),
-                                       d.field("C"), d.field("D"), Value(), mr);
-            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
-        }
-    }
-    throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
-                0, 0, fn, "", keel::format("numkit:{}:kind", fn));
-}
+    keel::usize n = 0u;
+    keel::usize ny = 1u;
+    keel::usize nu = 1u;
+    keel::f64 ts = 0.0;
+    keel::Array<keel::f64> a;
+    keel::Array<keel::f64> b;
+    keel::Array<keel::f64> c;
+    keel::Array<keel::f64> d;
+};
 
-inline Value polyRoots(const Value &p, keel::Allocator *mr)
-{
-    if (!p.dims().isVector() && !p.isScalar() && !p.isEmpty())
-        throw Error("roots: argument must be a vector", 0, 0, "roots", "", "numkit:roots:notVector");
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const bool isCplx = p.isComplex();
-    auto rsRes = isCplx
-        ? stem::poly::roots(p.viewComplex(scratch), scratch.allocator())
-        : stem::poly::roots(p.viewDouble(scratch), scratch.allocator());
-    if (!rsRes.is_ok())
-        throw Error("roots: input must not contain NaN or Inf", 0, 0, "roots", "", "numkit:roots:nonFinite");
-    const keel::usize k = rsRes->size();
-    if (!isCplx && !stem::poly::has_significant_imag(rsRes->as_ref())) {
-        Value out = Value::matrixUninit(k, 1u, ValueType::DOUBLE, mr);
-        if (k > 0u) keel::vmath::real(rsRes->data(), out.doubleDataMut(), k);
-        return out;
-    }
-    return Value::fromCol(rsRes->as_ref(), mr);
-}
-
-inline Value polyFromRoots(const Value &r, keel::Allocator *mr)
-{
-    if (r.isEmpty()) return Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
-}
+bool isDelayVarTf(const Value &tfStruct) noexcept;
+keel::f64 validateSampleTime(const Value &tsVal, const char *fn, keel::f64 fallback = 0.0);
+void validateNonZeroDen(keel::ArrayRef<keel::f64> den, const char *fn);
+LtiIoDims ltiIoDims(const Value &sys);
+keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
+tfChannelNumDenPositive(const Value &tfStruct, const Value &numElem,
+                        const Value &denElem, keel::Allocator *mr);
+SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr);
+MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, keel::Allocator *mr);
+keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
+extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr);
+Value collapseRealIfZeroImag(const Value &v, keel::Allocator *mr);
+Value polyRoots(const Value &p, keel::Allocator *mr);
+Value polyFromRoots(const Value &r, keel::Allocator *mr);
 
 BuiltinClass makeTfBuiltinClass();
 BuiltinClass makeSsBuiltinClass();

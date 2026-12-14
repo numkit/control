@@ -7,6 +7,7 @@
 #include <keel/utf8.h>
 #include <keel/vmath.h>
 #include <stem/control.h>
+#include <keel/core.h>
 
 namespace numkit::control {
 
@@ -58,20 +59,44 @@ void verifyPairMatrices(const Value &a, const Value &x, const char *fn,
     detail::requireNonIntegerMatrix(x, fn, xName, xNum);
 }
 
-char parseGramType(const Value &type)
+struct GramMode {
+    char kind = 'c';
+    bool chol = false;
+};
+
+GramMode parseGramType(const Value &type)
 {
     if (!type.isText()) {
-        throw Error(keel::format("gram: input 2 (type) must be 'c' (controllability) or 'o' (observability), as char or string (got a {} {} array).",
+        throw Error(keel::format("gram: input 2 (type) must be 'c', 'o', 'cf', or 'of' (got a {} {} array).",
                                  type.shapeString(), mtypeName(type.type())),
                     0, 0, "gram", "", "numkit:gram:type");
     }
-    const keel::String ts = type.toString();
-    const char t = ts.empty() ? 'c' : keel::to_ascii_lower(ts[0]);
-    if (t != 'c' && t != 'o') {
-        throw Error(keel::format("gram: input 2 (type) must be 'c' (controllability) or 'o' (observability), as char or string (got '{}').", ts),
-                    0, 0, "gram", "", "numkit:gram:type");
-    }
-    return t;
+    keel::String ts = type.toString();
+    ts.to_ascii_lower_in_place();
+    if (ts == "c")  return {'c', false};
+    if (ts == "o")  return {'o', false};
+    if (ts == "cf") return {'c', true};
+    if (ts == "of") return {'o', true};
+    throw Error(keel::format("gram: input 2 (type) must be 'c', 'o', 'cf', or 'of' (got '{}').", ts),
+                0, 0, "gram", "", "numkit:gram:type");
+}
+
+void verifyPlaceInputs(const Value &av, const Value &bv, const Value &pv)
+{
+    detail::requireCoercibleMatrix(av, "place", "A", 1);
+    detail::requireNonIntegerMatrix(av, "place", "A", 1);
+    detail::requireCoercibleMatrix(bv, "place", "B", 2);
+    detail::requireNonIntegerMatrix(bv, "place", "B", 2);
+    argcheck::require(pv, "place", "p", 3, argcheck::kNumericLogical);
+    detail::requireNonIntegerMatrix(pv, "place", "p", 3);
+
+    const keel::usize n = av.dims().rows();
+    if (av.dims().cols() != n)
+        throw Error("place: A must be square", 0, 0, "place", "", "numkit:place:A");
+    if (bv.dims().rows() != n || bv.dims().cols() == 0u)
+        throw Error("place: B must have n rows and at least 1 column", 0, 0, "place", "", "numkit:place:B");
+    if (pv.numel() != n)
+        throw Error("place: pole list must have length n", 0, 0, "place", "", "numkit:place:p");
 }
 
 void raiseLyapError(bool discrete, keel::Error err)
@@ -103,20 +128,20 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
         const auto a = av.toComplexArray(mr);
         const auto b = bv.toComplexArray(mr);
         keel::Array<keel::c64> co(n * (n * m), keel::c64(0.0, 0.0), mr);
-        (void)stem::control::ctrb(
+        keel::discard(stem::control::ctrb(
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(b.as_ref(), n, m),
-            keel::MutMatRef<keel::c64>(co.as_mut_ref(), n, n * m), mr);
+            keel::MutMatRef<keel::c64>(co.as_mut_ref(), n, n * m), mr));
         return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
     const auto b = bv.toDoubleArray(mr);
     keel::Array<keel::f64> co(n * (n * m), 0.0, mr);
-    (void)stem::control::ctrb(
+    keel::discard(stem::control::ctrb(
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(b.as_ref(), n, m),
-        keel::MutMatRef<keel::f64>(co.as_mut_ref(), n, n * m), mr);
+        keel::MutMatRef<keel::f64>(co.as_mut_ref(), n, n * m), mr));
     return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::DOUBLE, mr);
 }
 
@@ -139,20 +164,20 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
         const auto a = av.toComplexArray(mr);
         const auto c = cv.toComplexArray(mr);
         keel::Array<keel::c64> ob((n * p) * n, keel::c64(0.0, 0.0), mr);
-        (void)stem::control::obsv(
+        keel::discard(stem::control::obsv(
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(c.as_ref(), p, n),
-            keel::MutMatRef<keel::c64>(ob.as_mut_ref(), n * p, n), mr);
+            keel::MutMatRef<keel::c64>(ob.as_mut_ref(), n * p, n), mr));
         return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
     const auto c = cv.toDoubleArray(mr);
     keel::Array<keel::f64> ob((n * p) * n, 0.0, mr);
-    (void)stem::control::obsv(
+    keel::discard(stem::control::obsv(
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(c.as_ref(), p, n),
-        keel::MutMatRef<keel::f64>(ob.as_mut_ref(), n * p, n), mr);
+        keel::MutMatRef<keel::f64>(ob.as_mut_ref(), n * p, n), mr));
     return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::DOUBLE, mr);
 }
 
@@ -199,30 +224,35 @@ Value obsv(const Value &aOrSys, const Value &c, keel::Allocator *mr)
 Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
 {
     auto abc = pullStateMatrices(sys, "gram", mr);
-    const char t = parseGramType(type);
+    const GramMode gm = parseGramType(type);
     const keel::usize n = abc.a.dims().rows();
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
 
     const auto a = abc.a.toDoubleArray(mr);
     keel::Array<keel::f64> w(n * n, 0.0, mr);
+    const auto gt = (gm.kind == 'c')
+        ? stem::control::GramType::Controllability
+        : stem::control::GramType::Observability;
     keel::Error st = keel::Error::ok();
-    if (t == 'c') {
+    if (gm.kind == 'c') {
         const keel::usize m = abc.b.dims().cols();
         const auto b = abc.b.toDoubleArray(mr);
-        st = stem::control::gram(
-            keel::MatRef<keel::f64>(a.as_ref(), n, n),
-            (m > 0u) ? keel::MatRef<keel::f64>(b.as_ref(), n, m) : keel::MatRef<keel::f64>{},
-            stem::control::GramType::Controllability, discrete,
-            keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
+        const auto bcRef = (m > 0u) ? keel::MatRef<keel::f64>(b.as_ref(), n, m) : keel::MatRef<keel::f64>{};
+        st = gm.chol
+            ? stem::control::gram_cholesky(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
+                                           keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr)
+            : stem::control::gram(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
+                                  keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
     } else {
         const keel::usize p = abc.c.dims().rows();
         const auto c = abc.c.toDoubleArray(mr);
-        st = stem::control::gram(
-            keel::MatRef<keel::f64>(a.as_ref(), n, n),
-            (p > 0u) ? keel::MatRef<keel::f64>(c.as_ref(), p, n) : keel::MatRef<keel::f64>{},
-            stem::control::GramType::Observability, discrete,
-            keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
+        const auto bcRef = (p > 0u) ? keel::MatRef<keel::f64>(c.as_ref(), p, n) : keel::MatRef<keel::f64>{};
+        st = gm.chol
+            ? stem::control::gram_cholesky(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
+                                           keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr)
+            : stem::control::gram(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
+                                  keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
     }
     raiseLyapError(discrete, st);
     return Value::fromBuffer(Dims(n, n), w.as_ref(), ValueType::DOUBLE, mr);
@@ -257,10 +287,19 @@ void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
 
     keel::Error st = keel::Error::ok();
     if (wv.numel() == 1u) {
-        st = stem::control::covar(aRef, bRef, cRef, dRef, wv.toScalar(), discrete, pRef, qRef, mr);
+        const keel::f64 ws = wv.toScalar();
+        if (!keel::is_finite(ws) || ws < 0.0) {
+            throw Error("covar: white-noise intensity W must be positive semidefinite",
+                        0, 0, "covar", "", "numkit:covar:negW");
+        }
+        st = stem::control::covar(aRef, bRef, cRef, dRef, ws, discrete, pRef, qRef, mr);
     } else {
         const auto w = wv.toDoubleArray(mr);
         const keel::MatRef<keel::f64> wRef = (m > 0u) ? keel::MatRef<keel::f64>(w.as_ref(), m, m) : keel::MatRef<keel::f64>{};
+        if (m > 0u && !stem::control::is_psd_symmetric(wRef, mr)) {
+            throw Error("covar: white-noise intensity matrix W must be symmetric positive semidefinite",
+                        0, 0, "covar", "", "numkit:covar:negW");
+        }
         st = stem::control::covar(aRef, bRef, cRef, dRef, wRef, discrete, pRef, qRef, mr);
     }
     raiseLyapError(discrete, st);
@@ -315,10 +354,40 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
                              wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 }
 
-Value place(const Value &a, const Value &b, const Value &p, keel::Allocator *mr)
+void place(const Value &a, const Value &b, const Value &p,
+           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    verifyAckerInputs(a, b, p);
-    return acker(a, b, p, mr);
+    verifyPlaceInputs(a, b, p);
+    const keel::usize n = a.dims().rows();
+    const keel::usize m = b.dims().cols();
+    if (n == 0u) {
+        if (outs.size() >= 1u) outs[0] = Value::matrix(m, 0u, ValueType::DOUBLE, mr);
+        if (outs.size() >= 2u) outs[1] = Value::scalar(16.0, mr);
+        return;
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto aArr = a.viewDouble(scratch);
+    const auto bArr = b.viewDouble(scratch);
+    const auto pCplx = p.viewComplex(scratch);
+    Value kOut = Value::matrix(m, n, ValueType::DOUBLE, mr);
+    keel::f64 prec = 0.0;
+    const keel::Error err = stem::control::place_mimo(
+        keel::MatRef<keel::f64>(aArr, n, n),
+        keel::MatRef<keel::f64>(bArr, n, m),
+        pCplx,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(kOut.doubleDataMut(), m * n), m, n),
+        &prec, scratch.allocator());
+    if (!err.is_ok()) {
+        if (err.code == keel::ErrorCode::InvalidArgument) {
+            throw Error("place: pole multiplicity cannot exceed rank(B) (use acker for SISO repeated poles)",
+                        0, 0, "place", "", "numkit:place:multiplicity");
+        }
+        throw Error("place: pole placement failed (uncontrollable system)",
+                    0, 0, "place", "", "numkit:place:singular");
+    }
+    if (outs.size() >= 1u) outs[0] = keel::move(kOut);
+    if (outs.size() >= 2u) outs[1] = Value::scalar(prec, mr);
 }
 
 } // namespace numkit::control

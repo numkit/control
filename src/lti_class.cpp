@@ -19,23 +19,6 @@ const Value *ltiDataPtr(const Value &v) noexcept
     return isLtiModel(v) ? &ltiStruct(v) : nullptr;
 }
 
-void ltiIoDims(const Value &v, keel::usize &ny, keel::usize &nu)
-{
-    ny = 1u;
-    nu = 1u;
-    const Value *d = ltiDataPtr(v);
-    if (!d || !d->hasField("kind"))
-        return;
-    const keel::String kind = d->field("kind").toString();
-    if (kind == "tf" && d->hasField("num") && d->field("num").isCell()) {
-        ny = d->field("num").dims().rows();
-        nu = d->field("num").dims().cols();
-    } else if (kind == "ss" && d->hasField("B") && d->hasField("C")) {
-        ny = d->field("C").dims().rows();
-        nu = d->field("B").dims().cols();
-    }
-}
-
 struct LtiPoly
 {
     keel::Array<keel::f64> num;
@@ -67,6 +50,15 @@ bool isSisoSs(const Value &v)
            && dv.dims().rows() == 1u && dv.dims().cols() == 1u;
 }
 
+bool isSisoZpk(const Value &v)
+{
+    const Value *d = ltiDataPtr(v);
+    return d && d->hasField("kind") && d->field("kind").toString() == "zpk"
+           && d->hasField("z") && d->hasField("p") && d->hasField("k")
+           && !d->field("z").isCell() && !d->field("p").isCell()
+           && d->field("k").numel() <= 1u;
+}
+
 bool toLtiPoly(const Value &v, LtiPoly &out, keel::Allocator *mr)
 {
     if (isSisoTf(v)) {
@@ -75,8 +67,15 @@ bool toLtiPoly(const Value &v, LtiPoly &out, keel::Allocator *mr)
         const Value &dv = d.field("den");
         if (!nv.isNumeric() || !dv.isNumeric() || nv.isComplex() || dv.isComplex())
             return false;
-        out.num = nv.toDoubleArray(mr);
-        out.den = dv.toDoubleArray(mr);
+        keel::tie(out.num, out.den) = tfChannelNumDenPositive(d, nv, dv, mr);
+        out.ts = d.hasField("Ts") ? d.field("Ts").toScalar() : 0.0;
+        return true;
+    }
+    if (isSisoZpk(v)) {
+        const Value &d = *ltiDataPtr(v);
+        auto [numV, denV] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
+        out.num = numV.toDoubleArray(mr);
+        out.den = denV.toDoubleArray(mr);
         out.ts = d.hasField("Ts") ? d.field("Ts").toScalar() : 0.0;
         return true;
     }
@@ -136,13 +135,22 @@ Value buildTfObject(keel::ArrayRef<keel::f64> num, keel::ArrayRef<keel::f64> den
 
 Value evalLtiBinaryOp(char op, const Value &a, const Value &b, keel::Allocator *mr)
 {
+    const auto ioA = isLtiModel(a) ? ltiIoDims(a) : LtiIoDims{a.dims().rows(), a.dims().cols()};
+    const auto ioB = isLtiModel(b) ? ltiIoDims(b) : LtiIoDims{b.dims().rows(), b.dims().cols()};
+    if (op != '^' && (isLtiModel(a) || isLtiModel(b))
+        && (ioA.ny > 1u || ioA.nu > 1u || ioB.ny > 1u || ioB.nu > 1u)) {
+        if (op == '+') return parallel(a, b, {}, mr);
+        if (op == '-') return parallel(a, evalLtiBinaryOp('*', Value::scalar(-1.0, mr), b, mr), {}, mr);
+        if (op == '*') return series(b, a, {}, mr);
+    }
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Allocator *sa = scratch.allocator();
     LtiPoly pa, pb;
     if (!toLtiPoly(a, pa, sa))
         throw numkit::Error(keel::format("Undefined operator '{}' for LTI model", op).c_str());
-    const bool aIsLti = (isSisoTf(a) || isSisoSs(a));
-    const bool bIsLti = (isSisoTf(b) || isSisoSs(b));
+    const bool aIsLti = (isSisoTf(a) || isSisoSs(a) || isSisoZpk(a));
+    const bool bIsLti = (isSisoTf(b) || isSisoSs(b) || isSisoZpk(b));
     if (op == '^') {
         if (!aIsLti || !b.isScalar() || !b.isNumeric() || b.isComplex())
             throw numkit::Error("Undefined operator '^' for LTI model");
@@ -240,6 +248,10 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
             out = d->field(name);
             return true;
         }
+        if (keel::StringRef(clsName) == "frd") {
+            if (name == "ResponseData" && d->hasField("resp")) { out = d->field("resp"); return true; }
+            if (name == "Frequency" && d->hasField("freq")) { out = d->field("freq"); return true; }
+        }
         if (keel::StringRef(clsName) == "ss" && name.size() == 1u) {
             const char up = keel::to_ascii_upper(name[0]);
             char upBuf[2] = {up, '\0'};
@@ -261,21 +273,20 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
     };
 
     cls.dispText = [clsName](const Value &self) -> keel::String {
-        keel::usize ny = 1u, nu = 1u;
-        ltiIoDims(self, ny, nu);
+        const auto io = ltiIoDims(self);
         const Value *d = ltiDataPtr(self);
         const keel::f64 ts = (d && d->hasField("Ts")) ? d->field("Ts").toScalar() : 0.0;
         if (ts == 0.0)
-            return keel::format("  {}x{} continuous-time {} model", ny, nu, clsName);
-        return keel::format("  {}x{} discrete-time {} model (Ts = {})", ny, nu, clsName, ts);
+            return keel::format("  {}x{} continuous-time {} model", io.ny, io.nu, clsName);
+        return keel::format("  {}x{} discrete-time {} model (Ts = {})", io.ny, io.nu, clsName, ts);
     };
 
     cls.methods.put(keel::String::from("__end"),
                     [](Value &self, keel::ArrayRef<Value> args, keel::usize,
                        keel::MutArrayRef<Value> outs, CallContext &ctx) {
         keel::Allocator *mr = ctx.engine->allocator();
-        keel::usize ny = 1u, nu = 1u;
-        ltiIoDims(self, ny, nu);
+        const auto io = ltiIoDims(self);
+        const keel::usize ny = io.ny, nu = io.nu;
         const keel::i32 dim = args.size() >= 1u ? keel::as<keel::i32>(args[0].toScalar()) : 0;
         const keel::i32 ndims = args.size() >= 2u ? keel::as<keel::i32>(args[1].toScalar()) : 1;
         keel::usize sz = 1u;
@@ -289,8 +300,8 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
                     [](Value &self, keel::ArrayRef<Value> rest, keel::usize nargout,
                        keel::MutArrayRef<Value> outs, CallContext &ctx) {
         keel::Allocator *mr = ctx.engine->allocator();
-        keel::usize ny = 1u, nu = 1u;
-        ltiIoDims(self, ny, nu);
+        const auto io = ltiIoDims(self);
+        const keel::usize ny = io.ny, nu = io.nu;
         if (!rest.empty()) {
             const keel::i32 dim = argcheck::dimArg(rest[0], "size");
             const keel::usize d = (dim == 1) ? ny : (dim == 2 ? nu : 1u);
