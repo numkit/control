@@ -6,6 +6,7 @@
 #include <stem/control.h>
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -94,7 +95,7 @@ Value packMimoDiscretized(keel::ArrayRef<keel::f64> ad, keel::ArrayRef<keel::f64
     Value res = ss(adV, bdV, cdV, ddV, Value::scalar(ts, mr), {}, mr);
     if (gVal) {
         if (Value *rd = detail::ltiDataMutPtr(res))
-            rd->field("G") = *gVal;
+            structs::fieldMut(*rd, "G") = *gVal;
     }
     return res;
 }
@@ -181,8 +182,8 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
         Value sysC = ss(sys, tsVal, cv, dv, Value::scalar(0.0, mr), {}, mr);
         Value sysD = c2d(sysC, methodVal, Value::fromString("zoh", mr), mr);
         const Value &sd = detail::ltiStruct(sysD);
-        if (outs.size() >= 1u) outs[0] = sd.field("A");
-        if (outs.size() >= 2u) outs[1] = sd.field("B");
+        if (outs.size() >= 1u) outs[0] = structs::field(sd, "A");
+        if (outs.size() >= 2u) outs[1] = structs::field(sd, "B");
         return;
     }
 
@@ -267,8 +268,8 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
     }
 
     if (outs.size() >= 2u) {
-        outs[1] = (detail::isLtiModel(res) && detail::ltiStruct(res).hasField("G"))
-                  ? detail::ltiStruct(res).field("G")
+        outs[1] = (detail::isLtiModel(res) && structs::hasField(detail::ltiStruct(res), "G"))
+                  ? structs::field(detail::ltiStruct(res), "G")
                   : Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     }
     if (outs.size() >= 1u) outs[0] = keel::move(res);

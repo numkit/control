@@ -9,6 +9,7 @@
 #include <stem/control.h>
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -24,14 +25,14 @@ StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocato
     const Value &sd = detail::ltiStruct(sys);
     StateMatrices out;
     if (detail::isLtiKind(sys, "ss")) {
-        out.a = sd.field("A");
-        out.b = sd.field("B");
-        out.c = sd.field("C");
-        out.d = sd.field("D");
+        out.a = structs::field(sd, "A");
+        out.b = structs::field(sd, "B");
+        out.c = structs::field(sd, "C");
+        out.d = structs::field(sd, "D");
         return out;
     }
     if (detail::isLtiKind(sys, "tf")) {
-        auto [a, b, c, d] = tf2ss<4>(sd.field("num"), sd.field("den"), mr);
+        auto [a, b, c, d] = tf2ss<4>(structs::field(sd, "num"), structs::field(sd, "den"), mr);
         out.a = keel::move(a);
         out.b = keel::move(b);
         out.c = keel::move(c);
@@ -39,7 +40,7 @@ StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocato
         return out;
     }
     if (detail::isLtiKind(sys, "zpk")) {
-        auto [num, den] = zp2tf<2>(sd.field("z"), sd.field("p"), sd.field("k"), mr);
+        auto [num, den] = zp2tf<2>(structs::field(sd, "z"), structs::field(sd, "p"), structs::field(sd, "k"), mr);
         auto [a, b, c, d] = tf2ss<4>(num, den, mr);
         out.a = keel::move(a);
         out.b = keel::move(b);

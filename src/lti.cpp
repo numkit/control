@@ -8,6 +8,7 @@
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -212,17 +213,17 @@ Value buildTfCore(const Value &num, const Value &den, keel::f64 ts,
     Value numC, denC;
     Value s = detail::taggedLtiStruct("tf", ts, mr);
     if (buildMimoCellTf(num, den, broadNum ? "filt" : "tf", broadNum, numC, denC, mr)) {
-        s.field("num") = keel::move(numC);
-        s.field("den") = keel::move(denC);
+        structs::fieldMut(s, "num") = keel::move(numC);
+        structs::fieldMut(s, "den") = keel::move(denC);
     } else {
         const char *fn = broadNum ? "filt" : "tf";
         numC = tfCoeffArg(num, fn, "num", broadNum, mr);
         denC = tfCoeffArg(den, fn, "den", false, mr);
-        s.field("num") = rowVec(numC, mr);
-        s.field("den") = rowVec(denC, mr);
+        structs::fieldMut(s, "num") = rowVec(numC, mr);
+        structs::fieldMut(s, "den") = rowVec(denC, mr);
     }
     if (addDelayVar)
-        s.field("variable") = Value::fromString("z^-1", mr);
+        structs::fieldMut(s, "variable") = Value::fromString("z^-1", mr);
     return detail::wrapLtiObject("tf", keel::move(s), mr);
 }
 
@@ -267,8 +268,8 @@ Value buildStaticGainTf(const Value &gainMat, keel::f64 ts, keel::Allocator *mr)
         return Value::scalar(1.0, mr);
     });
     Value s = detail::taggedLtiStruct("tf", ts, mr);
-    s.field("num") = keel::move(numC);
-    s.field("den") = keel::move(denC);
+    structs::fieldMut(s, "num") = keel::move(numC);
+    structs::fieldMut(s, "den") = keel::move(denC);
     return detail::wrapLtiObject("tf", keel::move(s), mr);
 }
 
@@ -277,9 +278,9 @@ Value buildZpkCore(const Value &z, const Value &p, const Value &k, keel::f64 ts,
     Value s = detail::taggedLtiStruct("zpk", ts, mr);
     const bool mimo = z.isCell() || p.isCell() || k.numel() > 1u;
     if (!mimo) {
-        s.field("z") = rowVec(z, mr);
-        s.field("p") = rowVec(p, mr);
-        s.field("k") = Value::scalar(k.toScalar(), mr);
+        structs::fieldMut(s, "z") = rowVec(z, mr);
+        structs::fieldMut(s, "p") = rowVec(p, mr);
+        structs::fieldMut(s, "k") = Value::scalar(k.toScalar(), mr);
         return detail::wrapLtiObject("zpk", keel::move(s), mr);
     }
     const keel::usize ny = z.isCell() ? z.dims().rows() : (p.isCell() ? p.dims().rows() : k.dims().rows());
@@ -301,9 +302,9 @@ Value buildZpkCore(const Value &z, const Value &p, const Value &k, keel::f64 ts,
     Value kMat = (k.numel() == 1u && (ny > 1u || nu > 1u))
         ? expandScalarBlock(copyNumericMat(ssMatArg(k, "zpk", "k", mr), mr), ny, nu, mr)
         : copyNumericMat(ssMatArg(k, "zpk", "k", mr), mr);
-    s.field("z") = keel::move(zCell);
-    s.field("p") = keel::move(pCell);
-    s.field("k") = keel::move(kMat);
+    structs::fieldMut(s, "z") = keel::move(zCell);
+    structs::fieldMut(s, "p") = keel::move(pCell);
+    structs::fieldMut(s, "k") = keel::move(kMat);
     return detail::wrapLtiObject("zpk", keel::move(s), mr);
 }
 
@@ -313,10 +314,10 @@ Value buildSsCore(const Value &a, const Value &b, const Value &c, const Value &d
     Value av, bv, cv, dv;
     validateSsBlocks(a, b, c, d, av, bv, cv, dv, mr);
     Value s = detail::taggedLtiStruct("ss", ts, mr);
-    s.field("A") = copyNumericMat(av, mr);
-    s.field("B") = copyNumericMat(bv, mr);
-    s.field("C") = copyNumericMat(cv, mr);
-    s.field("D") = copyNumericMat(dv, mr);
+    structs::fieldMut(s, "A") = copyNumericMat(av, mr);
+    structs::fieldMut(s, "B") = copyNumericMat(bv, mr);
+    structs::fieldMut(s, "C") = copyNumericMat(cv, mr);
+    structs::fieldMut(s, "D") = copyNumericMat(dv, mr);
     return detail::wrapLtiObject("ss", keel::move(s), mr);
 }
 
@@ -328,8 +329,8 @@ Value tf(const Value &num, const Value &den, const Value &ts,
     keel::unused(opts);
     if (num.isUnset()) {
         Value s = detail::taggedLtiStruct("tf", 0.0, mr);
-        s.field("num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("den") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "den") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
         return detail::wrapLtiObject("tf", keel::move(s), mr);
     }
     keel::String var;
@@ -377,9 +378,9 @@ Value zpk(const Value &z, const Value &p, const Value &k, const Value &ts,
     keel::unused(opts);
     if (z.isUnset()) {
         Value s = detail::taggedLtiStruct("zpk", 0.0, mr);
-        s.field("z") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("p") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("k") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "z") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "p") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "k") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
         return detail::wrapLtiObject("zpk", keel::move(s), mr);
     }
     keel::String var;
@@ -416,10 +417,10 @@ Value ss(const Value &a, const Value &b, const Value &c, const Value &d,
     keel::unused(opts);
     if (a.isUnset()) {
         Value s = detail::taggedLtiStruct("ss", 0.0, mr);
-        s.field("A") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("B") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("C") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("D") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "A") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "B") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "C") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "D") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
         return detail::wrapLtiObject("ss", keel::move(s), mr);
     }
     if (b.isUnset()) {
@@ -444,9 +445,9 @@ Value filt(const Value &num, const Value &den, const Value &ts,
     keel::unused(opts);
     if (num.isUnset()) {
         Value s = detail::taggedLtiStruct("tf", -1.0, mr);
-        s.field("num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("den") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("variable") = Value::fromString("z^-1", mr);
+        structs::fieldMut(s, "num") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "den") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "variable") = Value::fromString("z^-1", mr);
         return detail::wrapLtiObject("tf", keel::move(s), mr);
     }
     if (den.isUnset())
@@ -459,8 +460,8 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
 {
     if (response.isUnset()) {
         Value s = detail::taggedLtiStruct("frd", 0.0, mr);
-        s.field("resp") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-        s.field("freq") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "resp") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+        structs::fieldMut(s, "freq") = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
         return detail::wrapLtiObject("frd", keel::move(s), mr);
     }
     if (frequency.isUnset())
@@ -502,10 +503,10 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
     }
 
     Value s = detail::taggedLtiStruct("frd", tsVal, mr);
-    s.field("resp") = keel::move(respVal);
-    s.field("freq") = keel::move(fv);
+    structs::fieldMut(s, "resp") = keel::move(respVal);
+    structs::fieldMut(s, "freq") = keel::move(fv);
     if (!freqUnit.empty())
-        s.field("FrequencyUnit") = Value::fromString(freqUnit.as_ref(), mr);
+        structs::fieldMut(s, "FrequencyUnit") = Value::fromString(freqUnit.as_ref(), mr);
     return detail::wrapLtiObject("frd", keel::move(s), mr);
 }
 

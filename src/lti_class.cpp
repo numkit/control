@@ -12,6 +12,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control::detail {
 
@@ -32,21 +33,21 @@ struct LtiPoly
 bool isSisoTf(const Value &v)
 {
     const Value *d = ltiDataPtr(v);
-    return d && d->hasField("kind") && d->field("kind").toString() == "tf"
-           && d->hasField("num") && d->hasField("den")
-           && !d->field("num").isCell() && !d->field("den").isCell();
+    return d && numkit::structs::hasField(*d, "kind") && numkit::structs::field(*d, "kind").toString() == "tf"
+           && numkit::structs::hasField(*d, "num") && numkit::structs::hasField(*d, "den")
+           && !numkit::structs::field(*d, "num").isCell() && !numkit::structs::field(*d, "den").isCell();
 }
 
 bool isSisoSs(const Value &v)
 {
     const Value *d = ltiDataPtr(v);
-    if (!d || !d->hasField("kind") || d->field("kind").toString() != "ss"
-        || !d->hasField("A") || !d->hasField("B") || !d->hasField("C") || !d->hasField("D")) {
+    if (!d || !numkit::structs::hasField(*d, "kind") || numkit::structs::field(*d, "kind").toString() != "ss"
+        || !numkit::structs::hasField(*d, "A") || !numkit::structs::hasField(*d, "B") || !numkit::structs::hasField(*d, "C") || !numkit::structs::hasField(*d, "D")) {
         return false;
     }
-    const Value &bv = d->field("B");
-    const Value &cv = d->field("C");
-    const Value &dv = d->field("D");
+    const Value &bv = numkit::structs::field(*d, "B");
+    const Value &cv = numkit::structs::field(*d, "C");
+    const Value &dv = numkit::structs::field(*d, "D");
     return bv.isNumeric() && cv.isNumeric() && dv.isNumeric()
            && !bv.isComplex() && !cv.isComplex() && !dv.isComplex()
            && cv.dims().rows() == 1u && bv.dims().cols() == 1u
@@ -56,45 +57,45 @@ bool isSisoSs(const Value &v)
 bool isSisoZpk(const Value &v)
 {
     const Value *d = ltiDataPtr(v);
-    return d && d->hasField("kind") && d->field("kind").toString() == "zpk"
-           && d->hasField("z") && d->hasField("p") && d->hasField("k")
-           && !d->field("z").isCell() && !d->field("p").isCell()
-           && d->field("k").numel() <= 1u;
+    return d && numkit::structs::hasField(*d, "kind") && numkit::structs::field(*d, "kind").toString() == "zpk"
+           && numkit::structs::hasField(*d, "z") && numkit::structs::hasField(*d, "p") && numkit::structs::hasField(*d, "k")
+           && !numkit::structs::field(*d, "z").isCell() && !numkit::structs::field(*d, "p").isCell()
+           && numkit::structs::field(*d, "k").numel() <= 1u;
 }
 
 bool toLtiPoly(const Value &v, LtiPoly &out, keel::Allocator *mr)
 {
     if (isSisoTf(v)) {
         const Value &d = *ltiDataPtr(v);
-        const Value &nv = d.field("num");
-        const Value &dv = d.field("den");
+        const Value &nv = numkit::structs::field(d, "num");
+        const Value &dv = numkit::structs::field(d, "den");
         if (!nv.isNumeric() || !dv.isNumeric() || nv.isComplex() || dv.isComplex())
             return false;
         keel::tie(out.num, out.den) = tfChannelNumDenPositive(d, nv, dv, mr);
-        out.ts = d.hasField("Ts") ? d.field("Ts").toScalar() : 0.0;
+        out.ts = numkit::structs::hasField(d, "Ts") ? numkit::structs::field(d, "Ts").toScalar() : 0.0;
         return true;
     }
     if (isSisoZpk(v)) {
         const Value &d = *ltiDataPtr(v);
-        auto [numV, denV] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
+        auto [numV, denV] = zp2tf<2>(numkit::structs::field(d, "z"), numkit::structs::field(d, "p"), numkit::structs::field(d, "k"), mr);
         out.num = numV.toDoubleArray(mr);
         out.den = denV.toDoubleArray(mr);
-        out.ts = d.hasField("Ts") ? d.field("Ts").toScalar() : 0.0;
+        out.ts = numkit::structs::hasField(d, "Ts") ? numkit::structs::field(d, "Ts").toScalar() : 0.0;
         return true;
     }
     if (isSisoSs(v)) {
         const Value &d = *ltiDataPtr(v);
-        const Value &av = d.field("A");
-        const Value &bv = d.field("B");
-        const Value &cv = d.field("C");
-        const Value &dv = d.field("D");
+        const Value &av = numkit::structs::field(d, "A");
+        const Value &bv = numkit::structs::field(d, "B");
+        const Value &cv = numkit::structs::field(d, "C");
+        const Value &dv = numkit::structs::field(d, "D");
         if (!av.isNumeric() || av.isComplex() || av.dims().rows() != av.dims().cols())
             return false;
         const keel::usize n = av.dims().rows();
         if (dv.numel() != 1u || av.numel() != n * n || bv.numel() != n || cv.numel() != n)
             return false;
         const keel::f64 dVal = dv.toScalar();
-        out.ts = d.hasField("Ts") ? d.field("Ts").toScalar() : 0.0;
+        out.ts = numkit::structs::hasField(d, "Ts") ? numkit::structs::field(d, "Ts").toScalar() : 0.0;
         if (n == 0u) {
             out.num = {dVal};
             out.den = {1.0};
@@ -131,8 +132,8 @@ Value buildTfObject(keel::ArrayRef<keel::f64> num, keel::ArrayRef<keel::f64> den
     if (!ns.empty()) keel::copy_n(ns.data(), ns.size(), nv.doubleDataMut() + (len - ns.size()));
     if (!ds.empty()) keel::copy_n(ds.data(), ds.size(), dv.doubleDataMut() + (len - ds.size()));
     Value s = taggedLtiStruct("tf", ts, mr);
-    s.field("num") = keel::move(nv);
-    s.field("den") = keel::move(dv);
+    numkit::structs::fieldMut(s, "num") = keel::move(nv);
+    numkit::structs::fieldMut(s, "den") = keel::move(dv);
     return wrapLtiObject("tf", keel::move(s), mr);
 }
 
@@ -195,18 +196,18 @@ Value evalLtiBinaryOp(char op, const Value &a, const Value &b, keel::Allocator *
 
 Value wrapIndexedTf(const Value &srcData, Value subNum, Value subDen, keel::Allocator *mr)
 {
-    Value out = Value::structure(mr);
-    out.field("kind") = Value::fromString("tf", mr);
-    if (srcData.hasField("Ts"))
-        out.field("Ts") = srcData.field("Ts");
-    if (srcData.hasField("variable"))
-        out.field("variable") = srcData.field("variable");
+    Value out = numkit::structs::create(mr);
+    numkit::structs::fieldMut(out, "kind") = Value::fromString("tf", mr);
+    if (numkit::structs::hasField(srcData, "Ts"))
+        numkit::structs::fieldMut(out, "Ts") = numkit::structs::field(srcData, "Ts");
+    if (numkit::structs::hasField(srcData, "variable"))
+        numkit::structs::fieldMut(out, "variable") = numkit::structs::field(srcData, "variable");
     if (subNum.isCell() && subNum.numel() == 1u) {
-        out.field("num") = numkit::cells::at(subNum, 0u);
-        out.field("den") = numkit::cells::at(subDen, 0u);
+        numkit::structs::fieldMut(out, "num") = numkit::cells::at(subNum, 0u);
+        numkit::structs::fieldMut(out, "den") = numkit::cells::at(subDen, 0u);
     } else {
-        out.field("num") = keel::move(subNum);
-        out.field("den") = keel::move(subDen);
+        numkit::structs::fieldMut(out, "num") = keel::move(subNum);
+        numkit::structs::fieldMut(out, "den") = keel::move(subDen);
     }
     return wrapLtiObject("tf", keel::move(out), mr);
 }
@@ -216,18 +217,18 @@ Value indexSs2D(const Value &srcData,
                 const keel::usize *colIds, keel::usize colCount,
                 keel::Allocator *mr)
 {
-    const Value &av = srcData.field("A");
-    const Value &bv = srcData.field("B");
-    const Value &cv = srcData.field("C");
-    const Value &dv = srcData.field("D");
-    Value out = Value::structure(mr);
-    out.field("kind") = Value::fromString("ss", mr);
-    out.field("A") = av;
-    out.field("B") = indexCols(bv, colIds, colCount, mr);
-    out.field("C") = indexRows(cv, rowIds, rowCount, mr);
-    out.field("D") = indexGet2D(dv, rowIds, rowCount, colIds, colCount, mr);
-    if (srcData.hasField("Ts"))
-        out.field("Ts") = srcData.field("Ts");
+    const Value &av = numkit::structs::field(srcData, "A");
+    const Value &bv = numkit::structs::field(srcData, "B");
+    const Value &cv = numkit::structs::field(srcData, "C");
+    const Value &dv = numkit::structs::field(srcData, "D");
+    Value out = numkit::structs::create(mr);
+    numkit::structs::fieldMut(out, "kind") = Value::fromString("ss", mr);
+    numkit::structs::fieldMut(out, "A") = av;
+    numkit::structs::fieldMut(out, "B") = indexCols(bv, colIds, colCount, mr);
+    numkit::structs::fieldMut(out, "C") = indexRows(cv, rowIds, rowCount, mr);
+    numkit::structs::fieldMut(out, "D") = indexGet2D(dv, rowIds, rowCount, colIds, colCount, mr);
+    if (numkit::structs::hasField(srcData, "Ts"))
+        numkit::structs::fieldMut(out, "Ts") = numkit::structs::field(srcData, "Ts");
     return wrapLtiObject("ss", keel::move(out), mr);
 }
 
@@ -247,20 +248,20 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
         const Value *d = ltiDataPtr(self);
         if (!d)
             return false;
-        if (d->hasField(name)) {
-            out = d->field(name);
+        if (numkit::structs::hasField(*d, name)) {
+            out = numkit::structs::field(*d, name);
             return true;
         }
         if (keel::StringRef(clsName) == "frd") {
-            if (name == "ResponseData" && d->hasField("resp")) { out = d->field("resp"); return true; }
-            if (name == "Frequency" && d->hasField("freq")) { out = d->field("freq"); return true; }
+            if (name == "ResponseData" && numkit::structs::hasField(*d, "resp")) { out = numkit::structs::field(*d, "resp"); return true; }
+            if (name == "Frequency" && numkit::structs::hasField(*d, "freq")) { out = numkit::structs::field(*d, "freq"); return true; }
         }
         if (keel::StringRef(clsName) == "ss" && name.size() == 1u) {
             const char up = keel::to_ascii_upper(name[0]);
             char upBuf[2] = {up, '\0'};
             const keel::StringRef upField(upBuf, 1u);
-            if ((up == 'A' || up == 'B' || up == 'C' || up == 'D') && d->hasField(upField)) {
-                out = d->field(upField);
+            if ((up == 'A' || up == 'B' || up == 'C' || up == 'D') && numkit::structs::hasField(*d, upField)) {
+                out = numkit::structs::field(*d, upField);
                 return true;
             }
         }
@@ -271,14 +272,14 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
         Value *d = ltiDataMutPtr(self);
         if (!d)
             return false;
-        d->field(name) = val;
+        numkit::structs::fieldMut(*d, name) = val;
         return true;
     };
 
     cls.dispText = [clsName](const Value &self) -> keel::String {
         const auto io = ltiIoDims(self);
         const Value *d = ltiDataPtr(self);
-        const keel::f64 ts = (d && d->hasField("Ts")) ? d->field("Ts").toScalar() : 0.0;
+        const keel::f64 ts = (d && numkit::structs::hasField(*d, "Ts")) ? numkit::structs::field(*d, "Ts").toScalar() : 0.0;
         if (ts == 0.0)
             return keel::format("  {}x{} continuous-time {} model", io.ny, io.nu, clsName);
         return keel::format("  {}x{} discrete-time {} model (Ts = {})", io.ny, io.nu, clsName, ts);
@@ -389,10 +390,10 @@ BuiltinClass makeTfBuiltinClass()
                      keel::MutArrayRef<Value> outs, CallContext &ctx) {
         keel::Allocator *mr = ctx.engine->allocator();
         const Value *d = ltiDataPtr(self);
-        if (!d || !d->hasField("num") || !d->hasField("den"))
+        if (!d || !numkit::structs::hasField(*d, "num") || !numkit::structs::hasField(*d, "den"))
             throw numkit::Error("tf: invalid model state");
-        const Value &num = d->field("num");
-        const Value &den = d->field("den");
+        const Value &num = numkit::structs::field(*d, "num");
+        const Value &den = numkit::structs::field(*d, "den");
         if (!num.isCell() || !den.isCell()) {
             if (idxArgs.size() == 1u) {
                 auto ids = resolveIndices(idxArgs[0], 1u);
@@ -437,9 +438,9 @@ BuiltinClass makeSsBuiltinClass()
                      keel::MutArrayRef<Value> outs, CallContext &ctx) {
         keel::Allocator *mr = ctx.engine->allocator();
         const Value *d = ltiDataPtr(self);
-        if (!d || !d->hasField("A") || !d->hasField("B") || !d->hasField("C") || !d->hasField("D"))
+        if (!d || !numkit::structs::hasField(*d, "A") || !numkit::structs::hasField(*d, "B") || !numkit::structs::hasField(*d, "C") || !numkit::structs::hasField(*d, "D"))
             throw numkit::Error("ss: invalid model state");
-        const Value &dv = d->field("D");
+        const Value &dv = numkit::structs::field(*d, "D");
         const keel::usize ny = dv.dims().rows();
         const keel::usize nu = dv.dims().cols();
         if (idxArgs.size() == 1u) {

@@ -9,6 +9,7 @@
 #include <keel/core.h>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -117,10 +118,10 @@ Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
                       const Value &uIn, const Value &x0In, bool useFoh,
                       Value *xOut, keel::Allocator *mr)
 {
-    const Value &av = sd.field("A");
-    const Value &bv = sd.field("B");
-    const Value &cv = sd.field("C");
-    const Value &dv = sd.field("D");
+    const Value &av = structs::field(sd, "A");
+    const Value &bv = structs::field(sd, "B");
+    const Value &cv = structs::field(sd, "C");
+    const Value &dv = structs::field(sd, "D");
     const keel::usize n = av.dims().rows();
     const keel::usize nu = bv.dims().cols();
     const keel::usize ny = cv.dims().rows();
@@ -166,7 +167,7 @@ Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
     }
     const keel::Array<keel::f64> x0 =
         (x0In.numel() == n && n > 0u) ? x0In.toDoubleArray(mr) : keel::Array<keel::f64>(mr);
-    const keel::f64 ts = sd.field("Ts").toScalar();
+    const keel::f64 ts = structs::field(sd, "Ts").toScalar();
 
     keel::MutMatRef<keel::f64> xRef{};
     if (xOut && nSteps > 0u && n > 0u) {
@@ -212,8 +213,8 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
     const bool isSS = detail::isLtiKind(sys, "ss");
     if (isSS) {
         const Value &sd = detail::ltiStruct(sys);
-        const keel::usize nu = sd.field("B").dims().cols();
-        const keel::usize ny = sd.field("C").dims().rows();
+        const keel::usize nu = structs::field(sd, "B").dims().cols();
+        const keel::usize ny = structs::field(sd, "C").dims().rows();
         if ((nu > 1u || ny > 1u) && !uIn.isComplex() && !x0In.isComplex())
             return runLsimMimoReal(sd, t.as_ref(), uIn, x0In, useFoh, xOut, mr);
     }

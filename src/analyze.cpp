@@ -11,6 +11,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -59,27 +60,27 @@ void parseStepinfoNvPair(const Value &kVal, const Value &vVal, stem::control::St
 void populateAllMarginStruct(Value &s, keel::usize idx, const stem::control::AllMarginResult &res,
                              keel::Allocator *mr)
 {
-    s.setField(idx, "GainMargin",  fromRow(res.gain_margin.as_ref(), mr));
-    s.setField(idx, "GMFrequency", fromRow(res.gm_frequency.as_ref(), mr));
-    s.setField(idx, "PhaseMargin", fromRow(res.phase_margin.as_ref(), mr));
-    s.setField(idx, "PMFrequency", fromRow(res.pm_frequency.as_ref(), mr));
-    s.setField(idx, "DelayMargin", fromRow(res.delay_margin.as_ref(), mr));
-    s.setField(idx, "DMFrequency", fromRow(res.dm_frequency.as_ref(), mr));
-    s.setField(idx, "Stable",      Value::logicalScalar(res.stable, mr));
+    structs::setField(s, idx, "GainMargin",  fromRow(res.gain_margin.as_ref(), mr));
+    structs::setField(s, idx, "GMFrequency", fromRow(res.gm_frequency.as_ref(), mr));
+    structs::setField(s, idx, "PhaseMargin", fromRow(res.phase_margin.as_ref(), mr));
+    structs::setField(s, idx, "PMFrequency", fromRow(res.pm_frequency.as_ref(), mr));
+    structs::setField(s, idx, "DelayMargin", fromRow(res.delay_margin.as_ref(), mr));
+    structs::setField(s, idx, "DMFrequency", fromRow(res.dm_frequency.as_ref(), mr));
+    structs::setField(s, idx, "Stable",      Value::logicalScalar(res.stable, mr));
 }
 
 Value buildStepInfoStruct(const stem::control::StepInfo &info, keel::Allocator *mr)
 {
-    Value s = Value::structure(mr);
-    s.field("RiseTime")      = Value::scalar(info.rise_time, mr);
-    s.field("TransientTime") = Value::scalar(info.transient_time, mr);
-    s.field("SettlingTime")  = Value::scalar(info.settling_time, mr);
-    s.field("SettlingMin")   = Value::scalar(info.settling_min, mr);
-    s.field("SettlingMax")   = Value::scalar(info.settling_max, mr);
-    s.field("Overshoot")     = Value::scalar(info.overshoot, mr);
-    s.field("Undershoot")    = Value::scalar(info.undershoot, mr);
-    s.field("Peak")          = Value::scalar(info.peak, mr);
-    s.field("PeakTime")      = Value::scalar(info.peak_time, mr);
+    Value s = structs::create(mr);
+    structs::fieldMut(s, "RiseTime")      = Value::scalar(info.rise_time, mr);
+    structs::fieldMut(s, "TransientTime") = Value::scalar(info.transient_time, mr);
+    structs::fieldMut(s, "SettlingTime")  = Value::scalar(info.settling_time, mr);
+    structs::fieldMut(s, "SettlingMin")   = Value::scalar(info.settling_min, mr);
+    structs::fieldMut(s, "SettlingMax")   = Value::scalar(info.settling_max, mr);
+    structs::fieldMut(s, "Overshoot")     = Value::scalar(info.overshoot, mr);
+    structs::fieldMut(s, "Undershoot")    = Value::scalar(info.undershoot, mr);
+    structs::fieldMut(s, "Peak")          = Value::scalar(info.peak, mr);
+    structs::fieldMut(s, "PeakTime")      = Value::scalar(info.peak_time, mr);
     return s;
 }
 
@@ -172,14 +173,14 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
         auto resOpt = stem::control::allmargin_tf(num.as_ref(), den.as_ref(), ts, scratch.allocator());
         const stem::control::AllMarginResult res =
             resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
-        Value s = Value::structure(mr);
-        s.field("GainMargin")  = fromRow(res.gain_margin.as_ref(), mr);
-        s.field("GMFrequency") = fromRow(res.gm_frequency.as_ref(), mr);
-        s.field("PhaseMargin") = fromRow(res.phase_margin.as_ref(), mr);
-        s.field("PMFrequency") = fromRow(res.pm_frequency.as_ref(), mr);
-        s.field("DelayMargin") = fromRow(res.delay_margin.as_ref(), mr);
-        s.field("DMFrequency") = fromRow(res.dm_frequency.as_ref(), mr);
-        s.field("Stable")      = Value::logicalScalar(res.stable, mr);
+        Value s = structs::create(mr);
+        structs::fieldMut(s, "GainMargin")  = fromRow(res.gain_margin.as_ref(), mr);
+        structs::fieldMut(s, "GMFrequency") = fromRow(res.gm_frequency.as_ref(), mr);
+        structs::fieldMut(s, "PhaseMargin") = fromRow(res.phase_margin.as_ref(), mr);
+        structs::fieldMut(s, "PMFrequency") = fromRow(res.pm_frequency.as_ref(), mr);
+        structs::fieldMut(s, "DelayMargin") = fromRow(res.delay_margin.as_ref(), mr);
+        structs::fieldMut(s, "DMFrequency") = fromRow(res.dm_frequency.as_ref(), mr);
+        structs::fieldMut(s, "Stable")      = Value::logicalScalar(res.stable, mr);
         return s;
     }
 
@@ -189,7 +190,7 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
     const Value cv = Value::fromMdRef(keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n), scratch.allocator());
     const Value dv = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), scratch.allocator());
 
-    Value arr = Value::structArray(io.ny, 1u, mr);
+    Value arr = structs::createArray(io.ny, 1u, mr);
     keel::discard(cells::fromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
         const Value crow = (m.n > 0u) ? indexRows(cv, &ch, 1u, scratch.allocator())
                                       : Value::matrix(1u, 0u, ValueType::DOUBLE, scratch.allocator());
@@ -229,11 +230,11 @@ Value stepinfo(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         }
         auto [y0, t0] = step<2>(sys, Value::matrix(0u, 0u, ValueType::DOUBLE, scratch.allocator()), {}, scratch.allocator());
         const auto t0Ref = t0.viewDouble(scratch);
-        if (t0Ref.size() < 2u) return Value::structure(mr);
+        if (t0Ref.size() < 2u) return structs::create(mr);
         const keel::f64 tFinal = 2.0 * t0Ref[t0Ref.size() - 1u];
         auto [y1, t1] = step<2>(sys, Value::scalar(tFinal, scratch.allocator()), {}, scratch.allocator());
         const auto infoRes = stem::control::step_info_ex(t1.viewDouble(scratch), y1.viewDouble(scratch), siOpts);
-        if (!infoRes.is_ok()) return Value::structure(mr);
+        if (!infoRes.is_ok()) return structs::create(mr);
         return buildStepInfoStruct(*infoRes, mr);
     }
 

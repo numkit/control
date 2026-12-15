@@ -7,6 +7,7 @@
 #include <keel/complex.h>
 #include <stem/control.h>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -89,8 +90,8 @@ keel::f64 parseMinrealInputs(const Value &sys, const Value &tolVal, keel::ArrayR
                     0, 0, "minreal", "", "numkit:minreal:kind");
     if (k == "ss") {
         const Value &s = detail::ltiStruct(sys);
-        const Value &bv = s.field("B");
-        const Value &cv = s.field("C");
+        const Value &bv = structs::field(s, "B");
+        const Value &cv = structs::field(s, "C");
         if (cv.dims().rows() != 1u || bv.dims().cols() != 1u)
             throw Error("minreal: only SISO state-space is supported",
                         0, 0, "minreal", "", "numkit:minreal:mimo");
@@ -210,28 +211,28 @@ Value minreal(const Value &sys, const Value &tolVal,
     const Value &d = detail::ltiStruct(sys);
     const keel::StringRef kind = detail::ltiKindOf(sys);
     if (kind == "tf") {
-        auto [n2, d2] = cancelTf(d.field("num"), d.field("den"), tol, mr);
+        auto [n2, d2] = cancelTf(structs::field(d, "num"), structs::field(d, "den"), tol, mr);
         Value s = detail::taggedLtiStruct("tf", detail::ltiSampleTime(sys), mr);
-        s.field("num") = keel::move(n2);
-        s.field("den") = keel::move(d2);
+        structs::fieldMut(s, "num") = keel::move(n2);
+        structs::fieldMut(s, "den") = keel::move(d2);
         return detail::wrapLtiObject("tf", keel::move(s), mr);
     }
     if (kind == "zpk") {
-        auto [num, den] = zp2tf<2>(d.field("z"), d.field("p"), d.field("k"), mr);
+        auto [num, den] = zp2tf<2>(structs::field(d, "z"), structs::field(d, "p"), structs::field(d, "k"), mr);
         auto [n2, d2] = cancelTf(num, den, tol, mr);
         Value s = detail::taggedLtiStruct("tf", detail::ltiSampleTime(sys), mr);
-        s.field("num") = keel::move(n2);
-        s.field("den") = keel::move(d2);
+        structs::fieldMut(s, "num") = keel::move(n2);
+        structs::fieldMut(s, "den") = keel::move(d2);
         return detail::wrapLtiObject("tf", keel::move(s), mr);
     }
-    auto [num, den] = ss2tf<2>(d.field("A"), d.field("B"), d.field("C"), d.field("D"), Value(), mr);
+    auto [num, den] = ss2tf<2>(structs::field(d, "A"), structs::field(d, "B"), structs::field(d, "C"), structs::field(d, "D"), Value(), mr);
     auto [n2, d2] = cancelTf(num, den, tol, mr);
     auto [ar, br, cr, dr] = tf2ss<4>(n2, d2, mr);
     Value s = detail::taggedLtiStruct("ss", detail::ltiSampleTime(sys), mr);
-    s.field("A") = keel::move(ar);
-    s.field("B") = keel::move(br);
-    s.field("C") = keel::move(cr);
-    s.field("D") = keel::move(dr);
+    structs::fieldMut(s, "A") = keel::move(ar);
+    structs::fieldMut(s, "B") = keel::move(br);
+    structs::fieldMut(s, "C") = keel::move(cr);
+    structs::fieldMut(s, "D") = keel::move(dr);
     return detail::wrapLtiObject("ss", keel::move(s), mr);
 }
 

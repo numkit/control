@@ -22,6 +22,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 struct BuiltinClass;
@@ -61,7 +62,7 @@ inline bool isLtiModel(const Value &v) noexcept
         const ObjectState *st = objects::stateConst(v);
         return st && st->native;
     }
-    return v.isStruct() && !v.isStructArray() && v.numel() == 1u && v.hasField("kind");
+    return v.isStruct() && !structs::isArray(v) && v.numel() == 1u && structs::hasField(v, "kind");
 }
 
 inline const Value &ltiStruct(const Value &v) noexcept
@@ -90,8 +91,8 @@ inline keel::f64 ltiSampleTime(const Value &v, keel::f64 defaultTs = 0.0)
     if (!isLtiModel(v))
         return defaultTs;
     const Value &d = ltiStruct(v);
-    if (d.hasField("Ts"))
-        return d.field("Ts").toScalar();
+    if (structs::hasField(d, "Ts"))
+        return structs::field(d, "Ts").toScalar();
     return 0.0;
 }
 
@@ -100,9 +101,9 @@ inline keel::StringRef ltiKindOf(const Value &v) noexcept
     if (!isLtiModel(v))
         return keel::StringRef{};
     const Value &d = ltiStruct(v);
-    if (!d.hasField("kind"))
+    if (!structs::hasField(d, "kind"))
         return keel::StringRef{};
-    const Value &kf = d.field("kind");
+    const Value &kf = structs::field(d, "kind");
     if (!kf.isText())
         return keel::StringRef{};
     return kf.asStringRef();
@@ -115,9 +116,9 @@ inline bool isLtiKind(const Value &v, keel::StringRef want)
 
 inline Value taggedLtiStruct(const char *kind, keel::f64 ts, keel::Allocator *mr)
 {
-    Value s = Value::structure(mr);
-    s.field("kind") = Value::fromString(kind, mr);
-    s.field("Ts") = Value::scalar(ts, mr);
+    Value s = structs::create(mr);
+    structs::fieldMut(s, "kind") = Value::fromString(kind, mr);
+    structs::fieldMut(s, "Ts") = Value::scalar(ts, mr);
     return s;
 }
 

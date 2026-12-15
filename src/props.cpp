@@ -10,6 +10,7 @@
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -59,14 +60,14 @@ Value polesOf(const Value &sys, keel::Allocator *mr)
         if (detail::isLtiKind(sys, "tf")) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             auto [na, da] = detail::tfChannelNumDenPositive(
-                d, d.field("num"), d.field("den"), scratch.allocator());
+                d, structs::field(d, "num"), structs::field(d, "den"), scratch.allocator());
             keel::unused(na);
             return detail::polyRoots(fromRow(da.as_ref(), scratch.allocator()), mr);
         }
         if (detail::isLtiKind(sys, "zpk"))
-            return toColVec(d.field("p"), mr);
+            return toColVec(structs::field(d, "p"), mr);
         if (detail::isLtiKind(sys, "ss")) {
-            const auto cp = charPoly(d.field("A"), mr);
+            const auto cp = charPoly(structs::field(d, "A"), mr);
             return detail::polyRoots(fromRow(cp.as_ref(), mr), mr);
         }
     }
@@ -83,7 +84,7 @@ Value zerosOf(const Value &sys, keel::Allocator *mr, keel::f64 *gainOut = nullpt
     const Value &d = detail::ltiStruct(sys);
     if (detail::isLtiKind(sys, "tf")) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto [na, da] = detail::tfChannelNumDenPositive(d, d.field("num"), d.field("den"), scratch.allocator());
+        auto [na, da] = detail::tfChannelNumDenPositive(d, structs::field(d, "num"), structs::field(d, "den"), scratch.allocator());
         const Value nv = fromRow(na.as_ref(), scratch.allocator());
         if (gainOut) {
             const auto ns = stem::control::poly_strip_leading(na.as_ref());
@@ -94,14 +95,14 @@ Value zerosOf(const Value &sys, keel::Allocator *mr, keel::f64 *gainOut = nullpt
     }
     if (detail::isLtiKind(sys, "zpk")) {
         if (gainOut)
-            *gainOut = d.field("k").toScalar();
-        return toColVec(d.field("z"), mr);
+            *gainOut = structs::field(d, "k").toScalar();
+        return toColVec(structs::field(d, "z"), mr);
     }
     if (detail::isLtiKind(sys, "ss")) {
-        const Value &av = d.field("A");
-        const Value &bv = d.field("B");
-        const Value &cv = d.field("C");
-        const Value &dv = d.field("D");
+        const Value &av = structs::field(d, "A");
+        const Value &bv = structs::field(d, "B");
+        const Value &cv = structs::field(d, "C");
+        const Value &dv = structs::field(d, "D");
         if (bv.dims().cols() != 1u || cv.dims().rows() != 1u) {
             throw Error("zero(sys): MIMO state-space transmission zeros require a generalised eigenvalue solver; not yet implemented in this build.",
                         0, 0, "zero", "", "numkit:zero:miso");
@@ -133,7 +134,7 @@ void validateZeroLike(const Value &sys)
     if (detail::isLtiKind(sys, "tf") || detail::isLtiKind(sys, "zpk")) return;
     if (detail::isLtiKind(sys, "ss")) {
         const Value &d = detail::ltiStruct(sys);
-        if (d.field("B").dims().cols() != 1u || d.field("C").dims().rows() != 1u) {
+        if (structs::field(d, "B").dims().cols() != 1u || structs::field(d, "C").dims().rows() != 1u) {
             throw Error("zero(sys): MIMO state-space transmission zeros require a generalised eigenvalue solver; not yet implemented in this build.",
                         0, 0, "zero", "", "numkit:zero:miso");
         }
@@ -168,8 +169,8 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
     detail::requireLtiModel(sys, "isproper", /*acceptFrD=*/true);
     const Value &d = detail::ltiStruct(sys);
     if (detail::isLtiKind(sys, "tf")) {
-        const Value &num = d.field("num");
-        const Value &den = d.field("den");
+        const Value &num = structs::field(d, "num");
+        const Value &den = structs::field(d, "den");
         const bool delayVar = detail::isDelayVarTf(d);
         if (delayVar) return Value::logicalScalar(true, mr);
         if (num.isCell() && den.isCell()) {
@@ -182,8 +183,8 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         return Value::logicalScalar(num.numel() <= den.numel(), mr);
     }
     if (detail::isLtiKind(sys, "zpk")) {
-        const Value &z = d.field("z");
-        const Value &p = d.field("p");
+        const Value &z = structs::field(d, "z");
+        const Value &p = structs::field(d, "p");
         if (z.isCell() && p.isCell()) {
             bool ok = true;
             cells::forEach(z, [&](keel::usize idx, const Value &zc) {
@@ -227,7 +228,7 @@ Value order(const Value &sys, keel::Allocator *mr)
     detail::requireLtiModel(sys, "order", /*acceptFrD=*/false);
     const Value &sd = detail::ltiStruct(sys);
     if (detail::isLtiKind(sys, "ss"))
-        return Value::scalar(keel::as<keel::f64>(sd.field("A").dims().rows()), mr);
+        return Value::scalar(keel::as<keel::f64>(structs::field(sd, "A").dims().rows()), mr);
     const auto io = detail::ltiIoDims(sys);
     if (io.ny > 1u || io.nu > 1u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -235,13 +236,13 @@ Value order(const Value &sys, keel::Allocator *mr)
     }
     if (detail::isLtiKind(sys, "tf")) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto [na, da] = detail::tfChannelNumDenPositive(sd, sd.field("num"), sd.field("den"), scratch.allocator());
+        auto [na, da] = detail::tfChannelNumDenPositive(sd, structs::field(sd, "num"), structs::field(sd, "den"), scratch.allocator());
         const keel::usize m = (na.size() > da.size()) ? na.size() : da.size();
         return Value::scalar((m == 0u) ? 0.0 : keel::as<keel::f64>(m - 1u), mr);
     }
     if (detail::isLtiKind(sys, "zpk")) {
-        const keel::usize z = sd.field("z").numel();
-        const keel::usize p = sd.field("p").numel();
+        const keel::usize z = structs::field(sd, "z").numel();
+        const keel::usize p = structs::field(sd, "p").numel();
         return Value::scalar(keel::as<keel::f64>((z > p) ? z : p), mr);
     }
     return Value::scalar(0.0, mr);

@@ -11,6 +11,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control {
 
@@ -94,7 +95,7 @@ void validateSs2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts,
     detail::requireNonIntegerMatrix(t, "ss2ss", "T", 2);
     tcOut = numkit::toDoubleMatrixWithStringCodes(t, mr);
     const Value &s = detail::ltiStruct(sys);
-    const Value &av = s.field("A");
+    const Value &av = structs::field(s, "A");
     const keel::usize n = av.dims().rows();
     if (av.dims().cols() != n || tcOut.dims().rows() != n || tcOut.dims().cols() != n)
         throw Error("ss2ss: T must be n x n with n = order(sys)",
@@ -117,8 +118,8 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
     bool delayVar = false;
     if (k == "tf") {
         delayVar = detail::isDelayVarTf(s);
-        num = s.field("num");
-        den = s.field("den");
+        num = structs::field(s, "num");
+        den = structs::field(s, "den");
         if (num.isCell() && den.isCell()) {
             const keel::usize ny = num.dims().rows();
             const keel::usize nu = num.dims().cols();
@@ -142,9 +143,9 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
             }
         }
     } else if (k == "zpk") {
-        const Value &zv = s.field("z");
-        const Value &pv = s.field("p");
-        const Value &kv = s.field("k");
+        const Value &zv = structs::field(s, "z");
+        const Value &pv = structs::field(s, "p");
+        const Value &kv = structs::field(s, "k");
         if (io.ny > 1u || io.nu > 1u) {
             Value numOut = cells::create(io.ny, io.nu, mr);
             Value denOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
@@ -164,10 +165,10 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
         }
         keel::tie(num, den) = zp2tf<2>(zv, pv, kv, mr);
     } else {
-        const Value &av = s.field("A");
-        const Value &bv = s.field("B");
-        const Value &cv = s.field("C");
-        const Value &dv = s.field("D");
+        const Value &av = structs::field(s, "A");
+        const Value &bv = structs::field(s, "B");
+        const Value &cv = structs::field(s, "C");
+        const Value &dv = structs::field(s, "D");
         if (io.ny > 1u || io.nu > 1u) {
             const keel::usize n = av.dims().rows();
             keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -227,8 +228,8 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
 
     if (io.ny > 1u || io.nu > 1u) {
         if (kind == "zpk") {
-            const Value &zv = s.field("z");
-            const Value &pv = s.field("p");
+            const Value &zv = structs::field(s, "z");
+            const Value &pv = structs::field(s, "p");
             Value zOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
                 return colVec(zv.isCell() ? cells::at(zv, c * io.ny + r) : zv, mr);
             });
@@ -237,7 +238,7 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
             });
             if (outs.size() >= 1u) outs[0] = keel::move(zOut);
             if (outs.size() >= 2u) outs[1] = keel::move(pOut);
-            if (outs.size() >= 3u) outs[2] = s.field("k");
+            if (outs.size() >= 3u) outs[2] = structs::field(s, "k");
             if (outs.size() >= 4u) outs[3] = Value::scalar(tsVal, mr);
             return;
         }
@@ -260,19 +261,19 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
 
     Value z, p, k;
     if (kind == "zpk") {
-        z = colVec(s.field("z"), mr);
-        p = colVec(s.field("p"), mr);
-        k = Value::scalar(s.field("k").toScalar(), mr);
+        z = colVec(structs::field(s, "z"), mr);
+        p = colVec(structs::field(s, "p"), mr);
+        k = Value::scalar(structs::field(s, "k").toScalar(), mr);
     } else if (kind == "tf") {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto [na, da] = detail::tfChannelNumDenPositive(s, s.field("num"), s.field("den"), scratch.allocator());
+        auto [na, da] = detail::tfChannelNumDenPositive(s, structs::field(s, "num"), structs::field(s, "den"), scratch.allocator());
         auto [z0, p0, k0] = tf2zp<3>(fromRow(na.as_ref(), scratch.allocator()),
                                      fromRow(da.as_ref(), scratch.allocator()), mr);
         z = colVec(z0, mr);
         p = colVec(p0, mr);
         k = Value::scalar(k0.toScalar(), mr);
     } else {
-        auto [n, d] = ss2tf<2>(s.field("A"), s.field("B"), s.field("C"), s.field("D"), Value(), mr);
+        auto [n, d] = ss2tf<2>(structs::field(s, "A"), structs::field(s, "B"), structs::field(s, "C"), structs::field(s, "D"), Value(), mr);
         auto [z0, p0, k0] = tf2zp<3>(n, d, mr);
         z = colVec(z0, mr);
         p = colVec(p0, mr);
@@ -295,10 +296,10 @@ void ssdata(const Value &sys, keel::ArrayRef<Value> opts,
     const auto io = detail::ltiIoDims(sys);
     Value a, b, c, d;
     if (kind == "ss") {
-        a = s.field("A");
-        b = s.field("B");
-        c = s.field("C");
-        d = s.field("D");
+        a = structs::field(s, "A");
+        b = structs::field(s, "B");
+        c = structs::field(s, "C");
+        d = structs::field(s, "D");
     } else if (io.ny > 1u || io.nu > 1u) {
         const auto m = detail::extractMimoSs(sys, "ssdata", false, mr);
         a = Value::fromMdRef(keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n), mr);
@@ -307,11 +308,11 @@ void ssdata(const Value &sys, keel::ArrayRef<Value> opts,
         d = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), mr);
     } else if (kind == "tf") {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto [na, da] = detail::tfChannelNumDenPositive(s, s.field("num"), s.field("den"), scratch.allocator());
+        auto [na, da] = detail::tfChannelNumDenPositive(s, structs::field(s, "num"), structs::field(s, "den"), scratch.allocator());
         keel::tie(a, b, c, d) = tf2ss<4>(fromRow(na.as_ref(), scratch.allocator()),
                                          fromRow(da.as_ref(), scratch.allocator()), mr);
     } else {
-        auto [n, den] = zp2tf<2>(s.field("z"), s.field("p"), s.field("k"), mr);
+        auto [n, den] = zp2tf<2>(structs::field(s, "z"), structs::field(s, "p"), structs::field(s, "k"), mr);
         keel::tie(a, b, c, d) = tf2ss<4>(n, den, mr);
     }
     if (outs.size() >= 1u) outs[0] = keel::move(a);
@@ -328,7 +329,7 @@ void frdata(const Value &sys, keel::ArrayRef<Value> opts,
         throw Error("frdata: input must be an frd model", 0, 0, "frdata", "", "numkit:frdata:kind");
     const bool asVector = parseWantVector(opts);
     const Value &s = detail::ltiStruct(sys);
-    const Value &rv = s.field("resp");
+    const Value &rv = structs::field(s, "resp");
     if (outs.size() >= 1u) {
         if (asVector) {
             outs[0] = colVec(rv, mr);
@@ -348,7 +349,7 @@ void frdata(const Value &sys, keel::ArrayRef<Value> opts,
             }
         }
     }
-    if (outs.size() >= 2u) outs[1] = colVec(s.field("freq"), mr);
+    if (outs.size() >= 2u) outs[1] = colVec(structs::field(s, "freq"), mr);
     if (outs.size() >= 3u) outs[2] = Value::scalar(detail::ltiSampleTime(sys), mr);
 }
 
@@ -390,10 +391,10 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
     Value tc;
     validateSs2ss(sys, t, opts, tc, mr);
     const Value &s = detail::ltiStruct(sys);
-    const Value &av = s.field("A");
-    const Value &bv = s.field("B");
-    const Value &cv = s.field("C");
-    const Value &dv = s.field("D");
+    const Value &av = structs::field(s, "A");
+    const Value &bv = structs::field(s, "B");
+    const Value &cv = structs::field(s, "C");
+    const Value &dv = structs::field(s, "D");
     const keel::usize n = av.dims().rows();
     const keel::usize m = bv.dims().cols();
     const keel::usize p = cv.dims().rows();
@@ -414,11 +415,11 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
                 scratch.allocator()).is_ok()) {
             throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
         }
-        Value out = detail::taggedLtiStruct("ss", s.field("Ts").toScalar(), mr);
-        out.field("A") = keel::move(aNew);
-        out.field("B") = keel::move(bNew);
-        out.field("C") = keel::move(cNew);
-        out.field("D") = dv;
+        Value out = detail::taggedLtiStruct("ss", structs::field(s, "Ts").toScalar(), mr);
+        structs::fieldMut(out, "A") = keel::move(aNew);
+        structs::fieldMut(out, "B") = keel::move(bNew);
+        structs::fieldMut(out, "C") = keel::move(cNew);
+        structs::fieldMut(out, "D") = dv;
         return detail::wrapLtiObject("ss", keel::move(out), mr);
     }
 
@@ -436,11 +437,11 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
             scratch.allocator()).is_ok()) {
         throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
     }
-    Value out = detail::taggedLtiStruct("ss", s.field("Ts").toScalar(), mr);
-    out.field("A") = keel::move(aNew);
-    out.field("B") = keel::move(bNew);
-    out.field("C") = keel::move(cNew);
-    out.field("D") = dv;
+    Value out = detail::taggedLtiStruct("ss", structs::field(s, "Ts").toScalar(), mr);
+    structs::fieldMut(out, "A") = keel::move(aNew);
+    structs::fieldMut(out, "B") = keel::move(bNew);
+    structs::fieldMut(out, "C") = keel::move(cNew);
+    structs::fieldMut(out, "D") = dv;
     return detail::wrapLtiObject("ss", keel::move(out), mr);
 }
 

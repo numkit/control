@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace {
 
@@ -203,9 +204,9 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     (void)wcp;
 
     const Value si = ctrl::stepinfo(G);
-    EXPECT_TRUE(si.hasField("SettlingTime"));
+    EXPECT_TRUE(numkit::structs::hasField(si, "SettlingTime"));
     const Value am = ctrl::allmargin(G3);
-    EXPECT_TRUE(am.hasField("Stable"));
+    EXPECT_TRUE(numkit::structs::hasField(am, "Stable"));
     EXPECT_NEAR(ctrl::hinfnorm(G).toScalar(), 1.0, 1e-6);
 
     const Value Gd = ctrl::c2d(G, Value::scalar(0.1));

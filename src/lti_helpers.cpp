@@ -8,6 +8,7 @@
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::control::detail {
 
@@ -54,9 +55,9 @@ MimoSsValues packMimoSsFromBlocks(keel::usize ny, keel::usize nu,
 
 bool isDelayVarTf(const Value &tfStruct) noexcept
 {
-    if (!tfStruct.hasField("variable"))
+    if (!numkit::structs::hasField(tfStruct, "variable"))
         return false;
-    const Value &vf = tfStruct.field("variable");
+    const Value &vf = numkit::structs::field(tfStruct, "variable");
     if (!vf.isText())
         return false;
     const keel::StringRef vs = vf.asStringRef();
@@ -94,35 +95,35 @@ LtiIoDims ltiIoDims(const Value &sys)
         return {};
     const Value &d = ltiStruct(sys);
     const keel::StringRef kind = ltiKindOf(sys);
-    if (kind == "tf" && d.hasField("num")) {
-        const Value &num = d.field("num");
+    if (kind == "tf" && numkit::structs::hasField(d, "num")) {
+        const Value &num = numkit::structs::field(d, "num");
         if (num.isCell())
             return {num.dims().rows(), num.dims().cols()};
-        if (num.isEmpty() && d.hasField("den") && d.field("den").isEmpty())
+        if (num.isEmpty() && numkit::structs::hasField(d, "den") && numkit::structs::field(d, "den").isEmpty())
             return {0u, 0u};
         return {1u, 1u};
     }
-    if (kind == "zpk" && d.hasField("z")) {
-        const Value &z = d.field("z");
+    if (kind == "zpk" && numkit::structs::hasField(d, "z")) {
+        const Value &z = numkit::structs::field(d, "z");
         if (z.isCell())
             return {z.dims().rows(), z.dims().cols()};
-        if (d.hasField("k")) {
-            const Value &k = d.field("k");
+        if (numkit::structs::hasField(d, "k")) {
+            const Value &k = numkit::structs::field(d, "k");
             if (k.numel() > 1u)
                 return {k.dims().rows(), k.dims().cols()};
         }
         return {1u, 1u};
     }
-    if (kind == "ss" && d.hasField("D")) {
-        const Value &bv = d.field("B");
-        const Value &cv = d.field("C");
-        const Value &dv = d.field("D");
+    if (kind == "ss" && numkit::structs::hasField(d, "D")) {
+        const Value &bv = numkit::structs::field(d, "B");
+        const Value &cv = numkit::structs::field(d, "C");
+        const Value &dv = numkit::structs::field(d, "D");
         const keel::usize ny = (cv.dims().rows() > 0u) ? cv.dims().rows() : dv.dims().rows();
         const keel::usize nu = (bv.dims().cols() > 0u) ? bv.dims().cols() : dv.dims().cols();
         return {ny, nu};
     }
-    if (kind == "frd" && d.hasField("resp")) {
-        const Value &rv = d.field("resp");
+    if (kind == "frd" && numkit::structs::hasField(d, "resp")) {
+        const Value &rv = numkit::structs::field(d, "resp");
         if (rv.dims().ndims() >= 3u)
             return {rv.dims().rows(), rv.dims().cols()};
         if (rv.dims().rows() > 1u && rv.dims().cols() > 1u)
@@ -161,13 +162,13 @@ SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
     const keel::StringRef k = ltiKindOf(sys);
     Value av, bv, cv, dv;
     if (k == "ss") {
-        av = d.field("A");
-        bv = d.field("B");
-        cv = d.field("C");
-        dv = d.field("D");
+        av = numkit::structs::field(d, "A");
+        bv = numkit::structs::field(d, "B");
+        cv = numkit::structs::field(d, "C");
+        dv = numkit::structs::field(d, "D");
     } else if (k == "tf") {
-        const Value &numRaw = unwrapCell1x1(d.field("num"));
-        const Value &denRaw = unwrapCell1x1(d.field("den"));
+        const Value &numRaw = unwrapCell1x1(numkit::structs::field(d, "num"));
+        const Value &denRaw = unwrapCell1x1(numkit::structs::field(d, "den"));
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto [na, da] = tfChannelNumDenPositive(d, numRaw, denRaw, scratch.allocator());
         validateNonZeroDen(da.as_ref(), fn);
@@ -179,9 +180,9 @@ SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
         cv = keel::move(cOut);
         dv = keel::move(dOut);
     } else if (k == "zpk") {
-        const Value &zr = unwrapCell1x1(d.field("z"));
-        const Value &pr = unwrapCell1x1(d.field("p"));
-        const Value &kr = d.field("k");
+        const Value &zr = unwrapCell1x1(numkit::structs::field(d, "z"));
+        const Value &pr = unwrapCell1x1(numkit::structs::field(d, "p"));
+        const Value &kr = numkit::structs::field(d, "k");
         auto [num, den] = zp2tf<2>(zr, pr, kr, mr);
         auto [aOut, bOut, cOut, dOut] = tf2ss<4>(num, den, mr);
         av = keel::move(aOut);
@@ -227,21 +228,21 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
     if (kind == "ss") {
         const Value &sd = ltiStruct(sys);
         MimoSsValues out;
-        out.n = sd.field("A").dims().rows();
+        out.n = numkit::structs::field(sd, "A").dims().rows();
         out.ny = dims.ny;
         out.nu = dims.nu;
         out.ts = ltiSampleTime(sys);
-        out.a = sd.field("A").toDoubleArray(mr);
-        out.b = sd.field("B").toDoubleArray(mr);
-        out.c = sd.field("C").toDoubleArray(mr);
-        out.d = sd.field("D").toDoubleArray(mr);
+        out.a = numkit::structs::field(sd, "A").toDoubleArray(mr);
+        out.b = numkit::structs::field(sd, "B").toDoubleArray(mr);
+        out.c = numkit::structs::field(sd, "C").toDoubleArray(mr);
+        out.d = numkit::structs::field(sd, "D").toDoubleArray(mr);
         return out;
     }
 
     if (kind == "tf") {
         const Value &sd = ltiStruct(sys);
-        const Value &num = sd.field("num");
-        const Value &den = sd.field("den");
+        const Value &num = numkit::structs::field(sd, "num");
+        const Value &den = numkit::structs::field(sd, "den");
         if (!num.isCell() && !den.isCell()) {
             SisoSsData s = extractSisoSs(sys, fn, mr);
             MimoSsValues out;
@@ -266,9 +267,9 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
 
     if (kind == "zpk") {
         const Value &sd = ltiStruct(sys);
-        const Value &z = sd.field("z");
-        const Value &p = sd.field("p");
-        const Value &k = sd.field("k");
+        const Value &z = numkit::structs::field(sd, "z");
+        const Value &p = numkit::structs::field(sd, "p");
+        const Value &k = numkit::structs::field(sd, "k");
         if (!z.isCell() && !p.isCell() && k.numel() <= 1u) {
             SisoSsData s = extractSisoSs(sys, fn, mr);
             MimoSsValues out;
@@ -307,16 +308,16 @@ extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
         const keel::StringRef k = ltiKindOf(sys);
         if (k == "tf") {
             return tfChannelNumDenPositive(
-                d, unwrapCell1x1(d.field("num")), unwrapCell1x1(d.field("den")), mr);
+                d, unwrapCell1x1(numkit::structs::field(d, "num")), unwrapCell1x1(numkit::structs::field(d, "den")), mr);
         }
         if (k == "zpk") {
-            auto [num, den] = zp2tf<2>(unwrapCell1x1(d.field("z")),
-                                        unwrapCell1x1(d.field("p")), d.field("k"), mr);
+            auto [num, den] = zp2tf<2>(unwrapCell1x1(numkit::structs::field(d, "z")),
+                                        unwrapCell1x1(numkit::structs::field(d, "p")), numkit::structs::field(d, "k"), mr);
             return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
         }
         if (k == "ss") {
-            auto [num, den] = ss2tf<2>(d.field("A"), d.field("B"),
-                                       d.field("C"), d.field("D"), Value(), mr);
+            auto [num, den] = ss2tf<2>(numkit::structs::field(d, "A"), numkit::structs::field(d, "B"),
+                                       numkit::structs::field(d, "C"), numkit::structs::field(d, "D"), Value(), mr);
             return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
         }
     }
