@@ -52,13 +52,13 @@ inline Value wrapLtiObject(keel::StringRef clsName, Value structData, keel::Allo
     keel::Allocator *a = mr ? mr : keel::default_allocator();
     auto state = keel::make_arc_in<ObjectState>(a, a);
     state->native = keel::make_arc_in<LtiPayload>(a, keel::move(structData));
-    return Value::object(clsName, keel::move(state), /*isHandle=*/false, a);
+    return objects::create(clsName, keel::move(state), /*isHandle=*/false, a);
 }
 
 inline bool isLtiModel(const Value &v) noexcept
 {
-    if (v.isObject() && v.objectCount() == 1u && isLtiClassName(v.objectClassNameRef())) {
-        const ObjectState *st = v.objectStateConst();
+    if (v.isObject() && objects::count(v) == 1u && isLtiClassName(objects::classNameRef(v))) {
+        const ObjectState *st = objects::stateConst(v);
         return st && st->native;
     }
     return v.isStruct() && !v.isStructArray() && v.numel() == 1u && v.hasField("kind");
@@ -66,8 +66,8 @@ inline bool isLtiModel(const Value &v) noexcept
 
 inline const Value &ltiStruct(const Value &v) noexcept
 {
-    if (v.isObject() && v.objectCount() == 1u && isLtiClassName(v.objectClassNameRef())) {
-        const ObjectState *st = v.objectStateConst();
+    if (v.isObject() && objects::count(v) == 1u && isLtiClassName(objects::classNameRef(v))) {
+        const ObjectState *st = objects::stateConst(v);
         if (st && st->native)
             return static_cast<const LtiPayload *>(st->native.get())->data;
     }
@@ -76,8 +76,8 @@ inline const Value &ltiStruct(const Value &v) noexcept
 
 inline Value *ltiDataMutPtr(Value &v)
 {
-    if (v.isObject() && v.objectCount() == 1u && isLtiClassName(v.objectClassNameRef())) {
-        ObjectState *st = v.objectStateMut();
+    if (v.isObject() && objects::count(v) == 1u && isLtiClassName(objects::classNameRef(v))) {
+        ObjectState *st = objects::stateMut(v);
         if (st && st->native)
             return &static_cast<LtiPayload *>(st->native.get())->data;
         return nullptr;
