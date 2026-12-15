@@ -11,6 +11,7 @@
 #include <numkit/sys/plugin.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control::detail {
 
@@ -201,8 +202,8 @@ Value wrapIndexedTf(const Value &srcData, Value subNum, Value subDen, keel::Allo
     if (srcData.hasField("variable"))
         out.field("variable") = srcData.field("variable");
     if (subNum.isCell() && subNum.numel() == 1u) {
-        out.field("num") = subNum.cellAt(0u);
-        out.field("den") = subDen.cellAt(0u);
+        out.field("num") = numkit::cells::at(subNum, 0u);
+        out.field("den") = numkit::cells::at(subDen, 0u);
     } else {
         out.field("num") = keel::move(subNum);
         out.field("den") = keel::move(subDen);

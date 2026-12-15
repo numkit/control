@@ -10,6 +10,7 @@
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control {
 
@@ -189,7 +190,7 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
     const Value dv = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), scratch.allocator());
 
     Value arr = Value::structArray(io.ny, 1u, mr);
-    keel::discard(cellFromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
+    keel::discard(cells::fromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
         const Value crow = (m.n > 0u) ? indexRows(cv, &ch, 1u, scratch.allocator())
                                       : Value::matrix(1u, 0u, ValueType::DOUBLE, scratch.allocator());
         const Value drow = indexRows(dv, &ch, 1u, scratch.allocator());

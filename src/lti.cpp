@@ -7,6 +7,7 @@
 #include <keel/core.h>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control {
 
@@ -37,7 +38,7 @@ Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::
 Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                  bool broadNum, keel::Allocator *mr)
 {
-    const Value u = unwrapSingletonCells(v);
+    const Value u = cells::unwrapSingletons(v);
     const ValueType t = u.type();
     if (u.isCell())
         throw Error(keel::format("{}: input ({}) uses the cell (MIMO) coefficient form — mismatched cell structure.",
@@ -72,8 +73,8 @@ bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
                      bool broadNum, Value &numOut, Value &denOut,
                      keel::Allocator *mr)
 {
-    const Value uNum = unwrapSingletonCells(num);
-    const Value uDen = unwrapSingletonCells(den);
+    const Value uNum = cells::unwrapSingletons(num);
+    const Value uDen = cells::unwrapSingletons(den);
     if (!uNum.isCell() && !uDen.isCell()) return false;
 
     keel::usize r = 1u, c = 1u;
@@ -92,14 +93,14 @@ bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
         c = uDen.dims().cols();
     }
 
-    numOut = cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
+    numOut = cells::fromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
         const keel::usize idx = col * r + row;
-        const Value &ni = uNum.isCell() ? uNum.cellAt(idx) : uNum;
+        const Value &ni = uNum.isCell() ? cells::at(uNum, idx) : uNum;
         return rowVec(tfCoeffArg(ni, fn, "num", broadNum, mr), mr);
     });
-    denOut = cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
+    denOut = cells::fromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
         const keel::usize idx = col * r + row;
-        const Value &di = uDen.isCell() ? uDen.cellAt(idx) : uDen;
+        const Value &di = uDen.isCell() ? cells::at(uDen, idx) : uDen;
         return rowVec(tfCoeffArg(di, fn, "den", false, mr), mr);
     });
     return true;
@@ -256,13 +257,13 @@ Value buildStaticGainTf(const Value &gainMat, keel::f64 ts, keel::Allocator *mr)
     const Value gm = copyNumericMat(ssMatArg(gainMat, "tf", "num", mr), mr);
     const keel::usize ny = gm.dims().rows();
     const keel::usize nu = gm.dims().cols();
-    Value numC = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+    Value numC = cells::fromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
         const keel::usize idx = c * ny + r;
         if (gm.isComplex())
             return Value::complexScalar(gm.complexData()[idx], mr);
         return Value::scalar(gm.doubleData()[idx], mr);
     });
-    Value denC = cellFromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
+    Value denC = cells::fromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
         return Value::scalar(1.0, mr);
     });
     Value s = detail::taggedLtiStruct("tf", ts, mr);
@@ -289,12 +290,12 @@ Value buildZpkCore(const Value &z, const Value &p, const Value &k, keel::f64 ts,
         throw Error("zpk: MIMO Z, P, and K dimensions must match",
                     0, 0, "zpk", "", "numkit:zpk:mimoSize");
     }
-    Value zCell = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
-        const Value &elem = z.isCell() ? z.cellAt(c * ny + r) : z;
+    Value zCell = cells::fromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+        const Value &elem = z.isCell() ? cells::at(z, c * ny + r) : z;
         return rowVec(elem, mr);
     });
-    Value pCell = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
-        const Value &elem = p.isCell() ? p.cellAt(c * ny + r) : p;
+    Value pCell = cells::fromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+        const Value &elem = p.isCell() ? cells::at(p, c * ny + r) : p;
         return rowVec(elem, mr);
     });
     Value kMat = (k.numel() == 1u && (ny > 1u || nu > 1u))

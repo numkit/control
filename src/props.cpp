@@ -9,6 +9,7 @@
 #include <numkit/sys/plugin.hpp>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control {
 
@@ -173,8 +174,8 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         if (delayVar) return Value::logicalScalar(true, mr);
         if (num.isCell() && den.isCell()) {
             bool ok = true;
-            forEachCell(num, [&](keel::usize idx, const Value &nc) {
-                if (nc.numel() > den.cellAt(idx).numel()) ok = false;
+            cells::forEach(num, [&](keel::usize idx, const Value &nc) {
+                if (nc.numel() > cells::at(den, idx).numel()) ok = false;
             });
             return Value::logicalScalar(ok, mr);
         }
@@ -185,8 +186,8 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         const Value &p = d.field("p");
         if (z.isCell() && p.isCell()) {
             bool ok = true;
-            forEachCell(z, [&](keel::usize idx, const Value &zc) {
-                if (zc.numel() > p.cellAt(idx).numel()) ok = false;
+            cells::forEach(z, [&](keel::usize idx, const Value &zc) {
+                if (zc.numel() > cells::at(p, idx).numel()) ok = false;
             });
             return Value::logicalScalar(ok, mr);
         }

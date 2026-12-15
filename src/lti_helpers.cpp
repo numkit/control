@@ -7,6 +7,7 @@
 #include <stem/control.h>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control::detail {
 
@@ -15,7 +16,7 @@ namespace {
 const Value &unwrapCell1x1(const Value &v) noexcept
 {
     if (v.isCell() && v.numel() == 1u)
-        return v.cellAt(0u);
+        return numkit::cells::at(v, 0u);
     return v;
 }
 
@@ -256,8 +257,8 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
-        forEachCell(num, [&](keel::usize idx, const Value &nc) {
-            blocks[idx] = sisoTfToSs(sd, nc, den.cellAt(idx), fn, scratch.allocator());
+        numkit::cells::forEach(num, [&](keel::usize idx, const Value &nc) {
+            blocks[idx] = sisoTfToSs(sd, nc, numkit::cells::at(den, idx), fn, scratch.allocator());
         });
         return packMimoSsFromBlocks(dims.ny, dims.nu, blocks.as_ref(),
                                       ltiSampleTime(sys), fn, mr);
@@ -284,8 +285,8 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const keel::Array<keel::f64> kArr = k.toDoubleArray(scratch.allocator());
         keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
-        forEachCell(z, [&](keel::usize idx, const Value &zc) {
-            auto [nv, dv] = zp2tf<2>(zc, p.cellAt(idx),
+        numkit::cells::forEach(z, [&](keel::usize idx, const Value &zc) {
+            auto [nv, dv] = zp2tf<2>(zc, numkit::cells::at(p, idx),
                                       Value::scalar(kArr[idx], scratch.allocator()),
                                       scratch.allocator());
             blocks[idx] = sisoTfToSs(sd, nv, dv, fn, scratch.allocator());

@@ -10,6 +10,7 @@
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::control {
 
@@ -44,8 +45,8 @@ Value padToLen(const Value &row, keel::usize targetLen, bool padRight, keel::All
 
 Value wrapCell(const Value &v, keel::Allocator *mr)
 {
-    Value c = Value::cell(1u, 1u, mr);
-    c.cellAt(0u) = v;
+    Value c = cells::create(1u, 1u, mr);
+    cells::atMut(c, 0u) = v;
     return c;
 }
 
@@ -122,16 +123,16 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
             const keel::usize ny = num.dims().rows();
             const keel::usize nu = num.dims().cols();
             if (ny * nu == 1u && asVector) {
-                num = num.cellAt(0u);
-                den = den.cellAt(0u);
+                num = cells::at(num, 0u);
+                den = cells::at(den, 0u);
             } else {
-                Value numOut = Value::cell(ny, nu, mr);
-                Value denOut = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+                Value numOut = cells::create(ny, nu, mr);
+                Value denOut = cells::fromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
                     const keel::usize idx = c * ny + r;
-                    const Value &ni = num.cellAt(idx);
-                    const Value &di = den.cellAt(idx);
+                    const Value &ni = cells::at(num, idx);
+                    const Value &di = cells::at(den, idx);
                     const keel::usize L = keel::max(ni.numel(), di.numel());
-                    numOut.cellAt(idx) = padToLen(ni, L, delayVar, mr);
+                    cells::atMut(numOut, idx) = padToLen(ni, L, delayVar, mr);
                     return padToLen(di, L, delayVar, mr);
                 });
                 if (outs.size() >= 1u) outs[0] = keel::move(numOut);
@@ -145,15 +146,15 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
         const Value &pv = s.field("p");
         const Value &kv = s.field("k");
         if (io.ny > 1u || io.nu > 1u) {
-            Value numOut = Value::cell(io.ny, io.nu, mr);
-            Value denOut = cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+            Value numOut = cells::create(io.ny, io.nu, mr);
+            Value denOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
                 const keel::usize idx = c * io.ny + r;
-                const Value &zi = zv.isCell() ? zv.cellAt(idx) : zv;
-                const Value &pi = pv.isCell() ? pv.cellAt(idx) : pv;
+                const Value &zi = zv.isCell() ? cells::at(zv, idx) : zv;
+                const Value &pi = pv.isCell() ? cells::at(pv, idx) : pv;
                 const keel::f64 kij = kv.numel() > 1u ? kv.doubleData()[idx] : kv.toScalar();
                 auto [nij, dij] = zp2tf<2>(zi, pi, Value::scalar(kij, mr), mr);
                 const keel::usize L = keel::max(nij.numel(), dij.numel());
-                numOut.cellAt(idx) = padToLen(nij, L, false, mr);
+                cells::atMut(numOut, idx) = padToLen(nij, L, false, mr);
                 return padToLen(dij, L, false, mr);
             });
             if (outs.size() >= 1u) outs[0] = keel::move(numOut);
@@ -170,12 +171,12 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
         if (io.ny > 1u || io.nu > 1u) {
             const keel::usize n = av.dims().rows();
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            Value numOut = Value::cell(io.ny, io.nu, mr);
-            Value denOut = cellFromGrid(io.ny, io.nu, mr, [&](keel::usize iy, keel::usize iu) {
+            Value numOut = cells::create(io.ny, io.nu, mr);
+            Value denOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize iy, keel::usize iu) {
                 if (n == 0u) {
                     const keel::f64 dVal = dv.dims().rows() == io.ny && dv.dims().cols() == io.nu
                         ? dv.doubleData()[iu * io.ny + iy] : (dv.numel() > 0u ? dv.toScalar() : 0.0);
-                    numOut.cellAt(iu * io.ny + iy) = Value::scalar(dVal, mr);
+                    cells::atMut(numOut, iu * io.ny + iy) = Value::scalar(dVal, mr);
                     return Value::scalar(1.0, mr);
                 }
                 Value crow = indexRows(cv, &iy, 1u, scratch.allocator());
@@ -195,7 +196,7 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
                     dij = fromRow(minRes->den.as_ref(), mr);
                 }
                 const keel::usize L = keel::max(nij.numel(), dij.numel());
-                numOut.cellAt(iu * io.ny + iy) = padToLen(nij, L, false, mr);
+                cells::atMut(numOut, iu * io.ny + iy) = padToLen(nij, L, false, mr);
                 return padToLen(dij, L, false, mr);
             });
             if (outs.size() >= 1u) outs[0] = keel::move(numOut);
@@ -228,11 +229,11 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
         if (kind == "zpk") {
             const Value &zv = s.field("z");
             const Value &pv = s.field("p");
-            Value zOut = cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
-                return colVec(zv.isCell() ? zv.cellAt(c * io.ny + r) : zv, mr);
+            Value zOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+                return colVec(zv.isCell() ? cells::at(zv, c * io.ny + r) : zv, mr);
             });
-            Value pOut = cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
-                return colVec(pv.isCell() ? pv.cellAt(c * io.ny + r) : pv, mr);
+            Value pOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+                return colVec(pv.isCell() ? cells::at(pv, c * io.ny + r) : pv, mr);
             });
             if (outs.size() >= 1u) outs[0] = keel::move(zOut);
             if (outs.size() >= 2u) outs[1] = keel::move(pOut);
@@ -241,12 +242,12 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
             return;
         }
         auto [numCell, denCell] = tfdata<2>(sys, {}, mr);
-        Value pCell = Value::cell(io.ny, io.nu, mr);
+        Value pCell = cells::create(io.ny, io.nu, mr);
         Value kMat = Value::matrix(io.ny, io.nu, ValueType::DOUBLE, mr);
-        Value zCell = cellFromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
+        Value zCell = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize r, keel::usize c) {
             const keel::usize idx = c * io.ny + r;
-            auto [z0, p0, k0] = tf2zp<3>(numCell.cellAt(idx), denCell.cellAt(idx), mr);
-            pCell.cellAt(idx) = colVec(p0, mr);
+            auto [z0, p0, k0] = tf2zp<3>(cells::at(numCell, idx), cells::at(denCell, idx), mr);
+            cells::atMut(pCell, idx) = colVec(p0, mr);
             kMat.doubleDataMut()[idx] = k0.toScalar();
             return colVec(z0, mr);
         });
