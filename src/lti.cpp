@@ -58,7 +58,7 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
         if (numericCoercible || (broadNum && (t == ValueType::LOGICAL
                                               || t == ValueType::CHAR
                                               || t == ValueType::STRING)))
-            coerced = numkit::toDoubleMatrixWithStringCodes(u, mr);
+            coerced = numkit::coerce::toDoubleMatrixWithStringCodes(u, mr);
         else
             throw Error(keel::format("{}: input ({}) must be a numeric or complex coefficient vector (got a {} {} array).",
                                      fn, argName, u.dims().toString(), mtypeName(t)),
@@ -114,7 +114,7 @@ Value ssMatArg(const Value &m, const char *fn, const char *argName, keel::Alloca
     if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
         return m;
     if (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t))
-        return numkit::toDoubleMatrixWithStringCodes(m, mr);
+        return numkit::coerce::toDoubleMatrixWithStringCodes(m, mr);
     throw Error(keel::format("{}: input ({}) must be a numeric or complex matrix (got a {} {} array).",
                              fn, argName, m.dims().toString(), mtypeName(t)),
                 0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
