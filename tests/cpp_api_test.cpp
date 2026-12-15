@@ -16,7 +16,7 @@ using numkit::ValueType;
 Value makeRow(std::initializer_list<double> xs)
 {
     Value v = Value::matrix(1u, xs.size(), ValueType::DOUBLE);
-    double *d = v.doubleDataMut();
+    double *d = v.dataMut<keel::f64>();
     std::size_t i = 0;
     for (double x : xs) d[i++] = x;
     return v;
@@ -25,7 +25,7 @@ Value makeRow(std::initializer_list<double> xs)
 Value makeCol(std::initializer_list<double> xs)
 {
     Value v = Value::matrix(xs.size(), 1u, ValueType::DOUBLE);
-    double *d = v.doubleDataMut();
+    double *d = v.dataMut<keel::f64>();
     std::size_t i = 0;
     for (double x : xs) d[i++] = x;
     return v;
@@ -34,7 +34,7 @@ Value makeCol(std::initializer_list<double> xs)
 Value makeMat2x2(double a00, double a01, double a10, double a11)
 {
     Value m = Value::matrix(2u, 2u, ValueType::DOUBLE);
-    double *d = m.doubleDataMut();
+    double *d = m.dataMut<keel::f64>();
     d[0] = a00;
     d[1] = a10;
     d[2] = a01;
@@ -59,9 +59,9 @@ TEST(ControlCppApiTest, LtiConstructorsAndExtractors)
     const Value vOpt = Value::fromString("v");
     auto [nOut, dOut] = ctrl::tfdata<2>(G, {&vOpt, 1u});
     EXPECT_EQ(nOut.numel(), 3u);
-    EXPECT_NEAR(nOut.doubleData()[2], 1.0, 1e-12);
+    EXPECT_NEAR(nOut.data<keel::f64>()[2], 1.0, 1e-12);
     EXPECT_EQ(dOut.numel(), 3u);
-    EXPECT_NEAR(dOut.doubleData()[2], 2.0, 1e-12);
+    EXPECT_NEAR(dOut.data<keel::f64>()[2], 2.0, 1e-12);
 
     const Value Z = ctrl::zpk(makeCol({-5.0}), makeCol({-1.0, -2.0}), Value::scalar(2.0));
     auto [zOut, pOut, kOut] = ctrl::zpkdata<3>(Z, {&vOpt, 1u});
@@ -86,7 +86,7 @@ TEST(ControlCppApiTest, LtiConstructorsAndExtractors)
     const Value F = ctrl::frd(makeCol({1.0, 0.5}), makeCol({0.1, 1.0}));
     auto [respF, freqF] = ctrl::frdata<2>(F, {&vOpt, 1u});
     EXPECT_EQ(respF.numel(), 2u);
-    EXPECT_NEAR(freqF.doubleData()[1], 1.0, 1e-12);
+    EXPECT_NEAR(freqF.data<keel::f64>()[1], 1.0, 1e-12);
 
     auto [n2, d2] = ctrl::ord2<2>(Value::scalar(2.0), Value::scalar(0.5));
     EXPECT_NEAR(n2.toScalar(), 1.0, 1e-12);
@@ -106,12 +106,12 @@ TEST(ControlCppApiTest, ConversionsAndInterconnections)
     const Value den = makeRow({1.0, 3.0, 2.0});
     auto [a, b, c, d] = ctrl::tf2ss<4>(num, den);
     auto [n2, d2] = ctrl::ss2tf<2>(a, b, c, d);
-    EXPECT_NEAR(d2.doubleData()[0], 1.0, 1e-12);
-    EXPECT_NEAR(n2.doubleData()[n2.numel() - 1u], 2.0, 1e-12);
+    EXPECT_NEAR(d2.data<keel::f64>()[0], 1.0, 1e-12);
+    EXPECT_NEAR(n2.data<keel::f64>()[n2.numel() - 1u], 2.0, 1e-12);
 
     auto [z, p, k] = ctrl::tf2zp<3>(num, den);
     auto [nr, dr] = ctrl::zp2tf<2>(z, p, k);
-    EXPECT_NEAR(nr.doubleData()[nr.numel() - 1u], 2.0, 1e-12);
+    EXPECT_NEAR(nr.data<keel::f64>()[nr.numel() - 1u], 2.0, 1e-12);
     EXPECT_EQ(dr.numel(), 3u);
 
     const Value G = ctrl::tf(num, den);
@@ -158,16 +158,16 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     EXPECT_EQ(ys.numel(), 3u);
     EXPECT_EQ(ts.numel(), 3u);
     EXPECT_EQ(xs.dims().rows(), 3u);
-    EXPECT_NEAR(ys.doubleData()[1], 1.0 - std::exp(-1.0), 1e-9);
+    EXPECT_NEAR(ys.data<keel::f64>()[1], 1.0 - std::exp(-1.0), 1e-9);
 
     auto [yi, ti] = ctrl::impulse<2>(G, makeCol({0.0, 1.0}));
-    EXPECT_NEAR(yi.doubleData()[0], 1.0, 1e-9);
-    EXPECT_NEAR(yi.doubleData()[1], std::exp(-1.0), 1e-9);
+    EXPECT_NEAR(yi.data<keel::f64>()[0], 1.0, 1e-9);
+    EXPECT_NEAR(yi.data<keel::f64>()[1], std::exp(-1.0), 1e-9);
     EXPECT_EQ(ti.numel(), 2u);
 
     const Value S = ctrl::ss(Value::scalar(-2.0), Value::scalar(1.0), Value::scalar(1.0), Value::scalar(0.0));
     auto [yInit, tInit] = ctrl::initial<2>(S, makeCol({3.0}), makeCol({0.0, 0.5}));
-    EXPECT_NEAR(yInit.doubleData()[0], 3.0, 1e-9);
+    EXPECT_NEAR(yInit.data<keel::f64>()[0], 3.0, 1e-9);
     EXPECT_EQ(tInit.numel(), 2u);
 
     const Value tGrid = makeCol({0.0, 0.1, 0.2, 0.3});
@@ -187,8 +187,8 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     EXPECT_EQ(wBode.numel(), 2u);
 
     auto [re, im, wNyq] = ctrl::nyquist<3>(G, makeCol({0.0, 1.0}));
-    EXPECT_NEAR(re.doubleData()[0], 1.0, 1e-12);
-    EXPECT_NEAR(im.doubleData()[0], 0.0, 1e-12);
+    EXPECT_NEAR(re.data<keel::f64>()[0], 1.0, 1e-12);
+    EXPECT_NEAR(im.data<keel::f64>()[0], 0.0, 1e-12);
     EXPECT_EQ(wNyq.numel(), 2u);
 
     auto [rLoc, kLoc] = ctrl::rlocus<2>(G, makeRow({0.0, 1.0, 2.0}));
@@ -231,13 +231,13 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
 
     const Value kAck = ctrl::acker(A, B, makeRow({-4.0, -5.0}));
     const Value kPlc = ctrl::place(A, B, makeRow({-4.0, -5.0}));
-    EXPECT_NEAR(kAck.doubleData()[0], 18.0, 1e-9);
-    EXPECT_NEAR(kPlc.doubleData()[1], 6.0, 1e-9);
+    EXPECT_NEAR(kAck.data<keel::f64>()[0], 18.0, 1e-9);
+    EXPECT_NEAR(kPlc.data<keel::f64>()[1], 6.0, 1e-9);
 
     const Value Xly = ctrl::lyap(A, numkit::createEye(2u));
     EXPECT_EQ(Xly.dims().rows(), 2u);
     const Value Xdl = ctrl::dlyap(makeMat2x2(0.5, 0.0, 0.0, 0.25), numkit::createEye(2u));
-    EXPECT_NEAR(Xdl.doubleData()[0], 4.0 / 3.0, 1e-9);
+    EXPECT_NEAR(Xdl.data<keel::f64>()[0], 4.0 / 3.0, 1e-9);
 
     auto [Xc, Lc, GcRic] = ctrl::care<3>(A, B, numkit::createEye(2u), Value::scalar(1.0));
     EXPECT_EQ(Xc.dims().rows(), 2u);
@@ -253,15 +253,15 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     EXPECT_EQ(GdRic.dims().cols(), 2u);
 
     auto [Klqr, Slqr, Plqr] = ctrl::lqr<3>(A, B, numkit::createEye(2u), Value::scalar(1.0));
-    EXPECT_NEAR(Klqr.doubleData()[0], GcRic.doubleData()[0], 1e-12);
-    EXPECT_NEAR(Slqr.doubleData()[0], Xc.doubleData()[0], 1e-12);
+    EXPECT_NEAR(Klqr.data<keel::f64>()[0], GcRic.data<keel::f64>()[0], 1e-12);
+    EXPECT_NEAR(Slqr.data<keel::f64>()[0], Xc.data<keel::f64>()[0], 1e-12);
     EXPECT_EQ(Plqr.numel(), 2u);
 
     auto [Kdl, Sdl, Pdl] = ctrl::dlqr<3>(makeMat2x2(1.0, 0.1, 0.0, 1.0),
                                          makeCol({0.0, 0.1}),
                                          numkit::createEye(2u),
                                          Value::scalar(1.0));
-    EXPECT_NEAR(Kdl.doubleData()[0], GdRic.doubleData()[0], 1e-12);
+    EXPECT_NEAR(Kdl.data<keel::f64>()[0], GdRic.data<keel::f64>()[0], 1e-12);
     EXPECT_EQ(Sdl.dims().rows(), 2u);
     EXPECT_EQ(Pdl.numel(), 2u);
 }

@@ -5,6 +5,7 @@
 #include <keel/arena.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <keel/array.h>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
 

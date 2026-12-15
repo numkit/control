@@ -12,6 +12,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -43,7 +44,7 @@ void parseStepinfoNvPair(const Value &kVal, const Value &vVal, stem::control::St
             throw Error("stepinfo: RiseTimeLimits must be a 2-element real vector",
                         0, 0, "stepinfo", "", "numkit:stepinfo:rtLimits");
         keel::ArenaTemp s = keel::get_scratch(nullptr);
-        const auto rv = vVal.viewDouble(s);
+        const auto rv = coerce::viewDouble(vVal, s);
         siOpts.rt_low = rv[0];
         siOpts.rt_high = rv[1];
     } else if (eqIgnoreCase(key, "SettlingTimeThreshold")) {
@@ -124,9 +125,9 @@ void margin(const Value &sysArg, keel::ArrayRef<Value> opts,
             throw Error("margin: expected an LTI model or (mag, phase, w) vectors",
                         0, 0, "margin", "", "numkit:control:kind");
         }
-        const auto mag = sys.viewDouble(scratch);
-        const auto ph = opts[0].viewDouble(scratch);
-        const auto w = opts[1].viewDouble(scratch);
+        const auto mag = coerce::viewDouble(sys, scratch);
+        const auto ph = coerce::viewDouble(opts[0], scratch);
+        const auto w = coerce::viewDouble(opts[1], scratch);
         const auto resOpt = stem::control::margin_from_bode(w, mag, ph, scratch.allocator());
         if (!resOpt.is_ok()) {
             throw Error("margin: mag, phase, and w must have equal lengths",
@@ -199,7 +200,7 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
                                      Value::scalar(keel::as<keel::f64>(ch + 1u), scratch.allocator()),
                                      scratch.allocator());
         auto resOpt = stem::control::allmargin_tf(
-            numV.viewDouble(scratch), denV.viewDouble(scratch), ts, scratch.allocator());
+            coerce::viewDouble(numV, scratch), coerce::viewDouble(denV, scratch), ts, scratch.allocator());
         const stem::control::AllMarginResult res =
             resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
         populateAllMarginStruct(arr, ch, res, mr);
@@ -229,11 +230,11 @@ Value stepinfo(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
             siOpts.y_final = dc;
         }
         auto [y0, t0] = step<2>(sys, Value::matrix(0u, 0u, ValueType::DOUBLE, scratch.allocator()), {}, scratch.allocator());
-        const auto t0Ref = t0.viewDouble(scratch);
+        const auto t0Ref = coerce::viewDouble(t0, scratch);
         if (t0Ref.size() < 2u) return structs::create(mr);
         const keel::f64 tFinal = 2.0 * t0Ref[t0Ref.size() - 1u];
         auto [y1, t1] = step<2>(sys, Value::scalar(tFinal, scratch.allocator()), {}, scratch.allocator());
-        const auto infoRes = stem::control::step_info_ex(t1.viewDouble(scratch), y1.viewDouble(scratch), siOpts);
+        const auto infoRes = stem::control::step_info_ex(coerce::viewDouble(t1, scratch), coerce::viewDouble(y1, scratch), siOpts);
         if (!infoRes.is_ok()) return structs::create(mr);
         return buildStepInfoStruct(*infoRes, mr);
     }
@@ -255,7 +256,7 @@ Value stepinfo(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
     }
     if (opts.size() >= nvStart + 2u) parseStepinfoNvPair(opts[nvStart], opts[nvStart + 1u], siOpts);
     if (opts.size() >= nvStart + 4u) parseStepinfoNvPair(opts[nvStart + 2u], opts[nvStart + 3u], siOpts);
-    const auto infoRes = stem::control::step_info_ex(tVal.viewDouble(scratch), sys.viewDouble(scratch), siOpts);
+    const auto infoRes = stem::control::step_info_ex(coerce::viewDouble(tVal, scratch), coerce::viewDouble(sys, scratch), siOpts);
     if (!infoRes.is_ok()) {
         throw Error("stepinfo: invalid step-response data or thresholds",
                     0, 0, "stepinfo", "", "numkit:stepinfo:args");
@@ -281,7 +282,7 @@ void hinfnorm(const Value &sys, const Value &tol, const Value &opt,
             ? keel::abs(sys.toComplexScalar()) : keel::abs(sys.toScalar());
         if (outs.size() <= 1u) {
             Value out = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
-            keel::f64 *od = out.doubleDataMut();
+            keel::f64 *od = out.dataMut<keel::f64>();
             od[0] = g;
             od[1] = g;
             od[2] = 0.0;

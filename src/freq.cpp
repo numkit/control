@@ -8,6 +8,7 @@
 #include <stem/control.h>
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -31,11 +32,11 @@ keel::Array<keel::f64> readFreqGrid(const Value &sys, const Value &wArg, keel::A
         const Value zeros = (io.ny == 1u && io.nu == 1u)
             ? zero(sys, {}, mr) : Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
         keel::Array<keel::f64> w = keel::Array<keel::f64>::uninit(200u, mr);
-        keel::discard(stem::control::pick_freq_grid(poles.viewComplex(scratch), zeros.viewComplex(scratch),
+        keel::discard(stem::control::pick_freq_grid(coerce::viewComplex(poles, scratch), coerce::viewComplex(zeros, scratch),
                                             200u, detail::ltiSampleTime(sys), w.as_mut_ref()));
         return w;
     }
-    return wArg.toDoubleArray(mr);
+    return coerce::toDoubleArray(wArg, mr);
 }
 
 void resolvePolyOrSys(const Value &a0, const Value &a1, keel::ArrayRef<Value> opts,
@@ -86,7 +87,7 @@ Value evalfr(const Value &sys, const Value &fVal, keel::Allocator *mr)
     const auto bRef = (m.n > 0u && m.nu > 0u) ? keel::MatRef<keel::f64>(m.b.as_ref(), m.n, m.nu) : keel::MatRef<keel::f64>{};
     const auto cRef = (m.ny > 0u && m.n > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n) : keel::MatRef<keel::f64>{};
     const auto dRef = (m.ny > 0u && m.nu > 0u) ? keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu) : keel::MatRef<keel::f64>{};
-    keel::MutMatRef<keel::c64> hRef(keel::MutArrayRef<keel::c64>(out.complexDataMut(), m.ny * m.nu), m.ny, m.nu);
+    keel::MutMatRef<keel::c64> hRef(keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), m.ny * m.nu), m.ny, m.nu);
     if (!stem::control::evalfr_ss_s(aRef, bRef, cRef, dRef, s, hRef, scratch.allocator()).is_ok()) {
         throw Error("evalfr: state-space frequency evaluation failed",
                     0, 0, "evalfr", "", "numkit:evalfr:eval");
@@ -118,7 +119,7 @@ void freqresp(const Value &sys, const Value &wArg, keel::ArrayRef<Value> opts,
         const auto [num, den] = detail::extractOpenLoopNumDen(sys, "freqresp", scratch.allocator());
         keel::discard(stem::control::freqresp_tf(
             num.as_ref(), den.as_ref(), wv.as_ref(), ts,
-            keel::MutArrayRef<keel::c64>(hOut.complexDataMut(), nw)));
+            keel::MutArrayRef<keel::c64>(hOut.dataMut<keel::c64>(), nw)));
     } else if (io.ny * io.nu * nw > 0u) {
         const auto m = detail::extractMimoSs(sys, "freqresp", false, scratch.allocator());
         const auto aRef = (m.n > 0u) ? keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n) : keel::MatRef<keel::f64>{};
@@ -126,7 +127,7 @@ void freqresp(const Value &sys, const Value &wArg, keel::ArrayRef<Value> opts,
         const auto cRef = (m.ny > 0u && m.n > 0u) ? keel::MatRef<keel::f64>(m.c.as_ref(), m.ny, m.n) : keel::MatRef<keel::f64>{};
         const auto dRef = (m.ny > 0u && m.nu > 0u) ? keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu) : keel::MatRef<keel::f64>{};
         keel::MutVolRef<keel::c64> hVol(
-            keel::MutArrayRef<keel::c64>(hOut.complexDataMut(), io.ny * io.nu * nw),
+            keel::MutArrayRef<keel::c64>(hOut.dataMut<keel::c64>(), io.ny * io.nu * nw),
             io.ny, io.nu, nw);
         keel::discard(stem::control::freqresp_ss(aRef, bRef, cRef, dRef, wv.as_ref(), ts, hVol, scratch.allocator()));
     }
@@ -163,9 +164,9 @@ void bode(const Value &sysArg, const Value &wArg, keel::ArrayRef<Value> opts,
     Value magVal = Value::matrix3dUninit(io.ny, io.nu, nw, ValueType::DOUBLE, mr);
     Value phaseVal = Value::matrix3dUninit(io.ny, io.nu, nw, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto hVol = keel::VolRef<keel::c64>(hVal.viewComplex(scratch), io.ny, io.nu, nw);
-    keel::MutVolRef<keel::f64> mVol(keel::MutArrayRef<keel::f64>(magVal.doubleDataMut(), io.ny * io.nu * nw), io.ny, io.nu, nw);
-    keel::MutVolRef<keel::f64> pVol(keel::MutArrayRef<keel::f64>(phaseVal.doubleDataMut(), io.ny * io.nu * nw), io.ny, io.nu, nw);
+    const auto hVol = keel::VolRef<keel::c64>(coerce::viewComplex(hVal, scratch), io.ny, io.nu, nw);
+    keel::MutVolRef<keel::f64> mVol(keel::MutArrayRef<keel::f64>(magVal.dataMut<keel::f64>(), io.ny * io.nu * nw), io.ny, io.nu, nw);
+    keel::MutVolRef<keel::f64> pVol(keel::MutArrayRef<keel::f64>(phaseVal.dataMut<keel::f64>(), io.ny * io.nu * nw), io.ny, io.nu, nw);
     keel::discard(stem::control::bode_from_freqresp(hVol, mVol, pVol, scratch.allocator()));
     if (outs.size() >= 1u) outs[0] = keel::move(magVal);
     if (outs.size() >= 2u) outs[1] = keel::move(phaseVal);
@@ -200,9 +201,9 @@ void nyquist(const Value &sysArg, const Value &wArg, keel::ArrayRef<Value> opts,
     Value reVal = Value::matrix3dUninit(io.ny, io.nu, nw, ValueType::DOUBLE, mr);
     Value imVal = Value::matrix3dUninit(io.ny, io.nu, nw, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto hVol = keel::VolRef<keel::c64>(hVal.viewComplex(scratch), io.ny, io.nu, nw);
-    keel::MutVolRef<keel::f64> rVol(keel::MutArrayRef<keel::f64>(reVal.doubleDataMut(), io.ny * io.nu * nw), io.ny, io.nu, nw);
-    keel::MutVolRef<keel::f64> iVol(keel::MutArrayRef<keel::f64>(imVal.doubleDataMut(), io.ny * io.nu * nw), io.ny, io.nu, nw);
+    const auto hVol = keel::VolRef<keel::c64>(coerce::viewComplex(hVal, scratch), io.ny, io.nu, nw);
+    keel::MutVolRef<keel::f64> rVol(keel::MutArrayRef<keel::f64>(reVal.dataMut<keel::f64>(), io.ny * io.nu * nw), io.ny, io.nu, nw);
+    keel::MutVolRef<keel::f64> iVol(keel::MutArrayRef<keel::f64>(imVal.dataMut<keel::f64>(), io.ny * io.nu * nw), io.ny, io.nu, nw);
     keel::discard(stem::control::nyquist_from_freqresp(hVol, rVol, iVol));
     if (outs.size() >= 1u) outs[0] = keel::move(reVal);
     if (outs.size() >= 2u) outs[1] = keel::move(imVal);
@@ -230,7 +231,7 @@ void rlocus(const Value &sysArg, const Value &kArg, keel::ArrayRef<Value> opts,
         ks.resize_uninit(101u);
         stem::control::default_rlocus_gains(ks.as_mut_ref());
     } else {
-        ks = kArg.toDoubleArray(mr);
+        ks = coerce::toDoubleArray(kArg, mr);
     }
 
     const keel::usize kCount = ks.size();
@@ -238,7 +239,7 @@ void rlocus(const Value &sysArg, const Value &kArg, keel::ArrayRef<Value> opts,
     if (n > 0u && kCount > 0u) {
         keel::discard(stem::control::rlocus_tf(
             num.as_ref(), den.as_ref(), ks.as_ref(),
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(rMat.complexDataMut(), n * kCount), n, kCount),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(rMat.dataMut<keel::c64>(), n * kCount), n, kCount),
             mr));
     }
     if (outs.size() >= 1u) outs[0] = detail::collapseRealIfZeroImag(rMat, mr);

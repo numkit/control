@@ -9,6 +9,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -19,10 +20,10 @@ Value rowVec(const Value &v, keel::Allocator *mr)
     const keel::usize n = v.numel();
     if (v.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return fromRow(v.viewComplex(scratch), mr);
+        return fromRow(coerce::viewComplex(v, scratch), mr);
     }
     Value r = Value::forDimsUninit(Dims(1u, n), ValueType::DOUBLE, mr);
-    v.copyAsDouble(r.doubleDataMut());
+    coerce::copyAsDouble(v, r.dataMut<keel::f64>());
     return r;
 }
 
@@ -31,7 +32,7 @@ Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::
     Value rv = rowVec(v, mr);
     if (checkNonZeroDen && !rv.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        detail::validateNonZeroDen(rv.viewDouble(scratch), fn);
+        detail::validateNonZeroDen(coerce::viewDouble(rv, scratch), fn);
     }
     return rv;
 }
@@ -65,7 +66,7 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
     }
     if (keel::StringRef(argName) == "den" && !coerced.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        detail::validateNonZeroDen(coerced.viewDouble(scratch), fn);
+        detail::validateNonZeroDen(coerce::viewDouble(coerced, scratch), fn);
     }
     return coerced;
 }
@@ -125,11 +126,11 @@ Value expandScalarBlock(const Value &m, keel::usize r, keel::usize c, keel::Allo
         return m;
     if (m.isComplex()) {
         Value out = Value::matrixUninit(r, c, ValueType::COMPLEX, mr);
-        keel::fill_n(out.complexDataMut(), r * c, m.toComplexScalar());
+        keel::fill_n(out.dataMut<keel::c64>(), r * c, m.toComplexScalar());
         return out;
     }
     Value out = Value::matrixUninit(r, c, ValueType::DOUBLE, mr);
-    keel::fill_n(out.doubleDataMut(), r * c, m.toScalar());
+    keel::fill_n(out.dataMut<keel::f64>(), r * c, m.toScalar());
     return out;
 }
 
@@ -179,11 +180,11 @@ Value copyNumericMat(const Value &m, keel::Allocator *mr)
     const keel::usize c = m.dims().cols();
     if (m.isComplex()) {
         Value out = Value::forDimsUninit(Dims(r, c), ValueType::COMPLEX, mr);
-        m.copyAsComplex(out.complexDataMut());
+        coerce::copyAsComplex(m, out.dataMut<keel::c64>());
         return out;
     }
     Value out = Value::forDimsUninit(Dims(r, c), ValueType::DOUBLE, mr);
-    m.copyAsDouble(out.doubleDataMut());
+    coerce::copyAsDouble(m, out.dataMut<keel::f64>());
     return out;
 }
 
@@ -261,8 +262,8 @@ Value buildStaticGainTf(const Value &gainMat, keel::f64 ts, keel::Allocator *mr)
     Value numC = cells::fromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
         const keel::usize idx = c * ny + r;
         if (gm.isComplex())
-            return Value::complexScalar(gm.complexData()[idx], mr);
-        return Value::scalar(gm.doubleData()[idx], mr);
+            return Value::complexScalar(gm.data<keel::c64>()[idx], mr);
+        return Value::scalar(gm.data<keel::f64>()[idx], mr);
     });
     Value denC = cells::fromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
         return Value::scalar(1.0, mr);
@@ -338,12 +339,12 @@ Value tf(const Value &num, const Value &den, const Value &ts,
     if (opts.empty() && tryLtiVariable(num, den, ts, true, var, varTs)) {
         Value numV = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
         if (var == "z^-1" || var == "q^-1") {
-            numV.doubleDataMut()[0] = 0.0;
-            numV.doubleDataMut()[1] = 1.0;
+            numV.dataMut<keel::f64>()[0] = 0.0;
+            numV.dataMut<keel::f64>()[1] = 1.0;
             return buildTfCore(numV, Value::scalar(1.0, mr), varTs, false, true, mr);
         }
-        numV.doubleDataMut()[0] = 1.0;
-        numV.doubleDataMut()[1] = 0.0;
+        numV.dataMut<keel::f64>()[0] = 1.0;
+        numV.dataMut<keel::f64>()[1] = 0.0;
         return buildTfCore(numV, Value::scalar(1.0, mr), varTs, false, false, mr);
     }
     if (den.isUnset()) {
@@ -470,7 +471,7 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
     const keel::String freqUnit = findNvString(ts, opts, "FrequencyUnit", tsConsumed);
     const keel::usize nw = frequency.numel();
     Value fv = Value::forDimsUninit(Dims(nw, 1u), ValueType::DOUBLE, mr);
-    frequency.copyAsDouble(fv.doubleDataMut());
+    coerce::copyAsDouble(frequency, fv.dataMut<keel::f64>());
 
     Value respVal;
     keel::f64 tsVal = 0.0;
@@ -494,10 +495,10 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
             const Dims d3(1u, 1u, nw);
             if (response.isComplex()) {
                 respVal = Value::forDimsUninit(d3, ValueType::COMPLEX, mr);
-                response.copyAsComplex(respVal.complexDataMut());
+                coerce::copyAsComplex(response, respVal.dataMut<keel::c64>());
             } else {
                 respVal = Value::forDimsUninit(d3, ValueType::DOUBLE, mr);
-                response.copyAsDouble(respVal.doubleDataMut());
+                coerce::copyAsDouble(response, respVal.dataMut<keel::f64>());
             }
         }
     }

@@ -4,6 +4,7 @@
 
 #include <keel/complex.h>
 #include <stem/control.h>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -61,30 +62,30 @@ Value solveSylvester(const Value &av, const Value &bv, const Value &cv, bool dis
         return Value::matrix(m, n, isCplx ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
 
     if (isCplx) {
-        const auto a = av.toComplexArray(mr);
-        const auto b = bv.toComplexArray(mr);
-        const auto c = cv.toComplexArray(mr);
+        const auto a = coerce::toComplexArray(av, mr);
+        const auto b = coerce::toComplexArray(bv, mr);
+        const auto c = coerce::toComplexArray(cv, mr);
         Value out = Value::matrix(m, n, ValueType::COMPLEX, mr);
         const keel::MatRef<keel::c64> aRef(a.as_ref(), m, m);
         const keel::MatRef<keel::c64> bRef(b.as_ref(), n, n);
         const keel::MatRef<keel::c64> cRef(c.as_ref(), m, n);
         const keel::MutMatRef<keel::c64> xRef(
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), m * n), m, n);
+            keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), m * n), m, n);
         raiseLyapStatus(discrete ? stem::control::dlyap_sylvester(aRef, bRef, cRef, xRef, mr)
                                  : stem::control::lyap_sylvester(aRef, bRef, cRef, xRef, mr),
                         fn);
         return out;
     }
 
-    const auto a = av.toDoubleArray(mr);
-    const auto b = bv.toDoubleArray(mr);
-    const auto c = cv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto b = coerce::toDoubleArray(bv, mr);
+    const auto c = coerce::toDoubleArray(cv, mr);
     Value out = Value::matrix(m, n, ValueType::DOUBLE, mr);
     const keel::MatRef<keel::f64> aRef(a.as_ref(), m, m);
     const keel::MatRef<keel::f64> bRef(b.as_ref(), n, n);
     const keel::MatRef<keel::f64> cRef(c.as_ref(), m, n);
     const keel::MutMatRef<keel::f64> xRef(
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), m * n), m, n);
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), m * n), m, n);
     raiseLyapStatus(discrete ? stem::control::dlyap_sylvester(aRef, bRef, cRef, xRef, mr)
                              : stem::control::lyap_sylvester(aRef, bRef, cRef, xRef, mr),
                     fn);
@@ -103,26 +104,26 @@ Value solveLyapunov(const Value &av, const Value &qv, keel::ArrayRef<Value> opts
         return Value::matrix(0u, 0u, isCplx ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
 
     if (isCplx) {
-        const auto a = av.toComplexArray(mr);
-        const auto q = qv.toComplexArray(mr);
+        const auto a = coerce::toComplexArray(av, mr);
+        const auto q = coerce::toComplexArray(qv, mr);
         Value out = Value::matrix(n, n, ValueType::COMPLEX, mr);
         const keel::MatRef<keel::c64> aRef(a.as_ref(), n, n);
         const keel::MatRef<keel::c64> qRef(q.as_ref(), n, n);
         const keel::MutMatRef<keel::c64> xRef(
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), n * n), n, n);
+            keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), n * n), n, n);
         raiseLyapStatus(discrete ? stem::control::dlyap(aRef, qRef, xRef, mr)
                                  : stem::control::lyap(aRef, qRef, xRef, mr),
                         fn);
         return out;
     }
 
-    const auto a = av.toDoubleArray(mr);
-    const auto q = qv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto q = coerce::toDoubleArray(qv, mr);
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
     const keel::MatRef<keel::f64> aRef(a.as_ref(), n, n);
     const keel::MatRef<keel::f64> qRef(q.as_ref(), n, n);
     const keel::MutMatRef<keel::f64> xRef(
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n * n), n, n);
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), n * n), n, n);
     raiseLyapStatus(discrete ? stem::control::dlyap(aRef, qRef, xRef, mr)
                              : stem::control::lyap(aRef, qRef, xRef, mr),
                     fn);

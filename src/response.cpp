@@ -10,6 +10,7 @@
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -21,10 +22,10 @@ keel::Array<keel::f64> resolveTimeGrid(const Value &sys, const Value &tArg, keel
         const Value poles = pole(sys, {}, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const keel::f64 tOverride = (tArg.numel() == 1u) ? tArg.toScalar() : 0.0;
-        auto res = stem::control::pick_time_grid(poles.viewComplex(scratch), tOverride, mr);
+        auto res = stem::control::pick_time_grid(coerce::viewComplex(poles, scratch), tOverride, mr);
         return res.is_ok() ? keel::move(*res) : keel::Array<keel::f64>(mr);
     }
-    return tArg.toDoubleArray(mr);
+    return coerce::toDoubleArray(tArg, mr);
 }
 
 void resolveStepImpulseArgs(const Value &sysArg, const Value &tArg,
@@ -61,7 +62,7 @@ keel::Array<keel::f64> runSisoSim(const detail::SisoSsData &s,
         xm = Value::matrix(nSteps, s.n, ValueType::DOUBLE, mr);
         if (nSteps > 0u && s.n > 0u) {
             trajRef = keel::MutMatRef<keel::f64>(
-                keel::MutArrayRef<keel::f64>(xm.doubleDataMut(), nSteps * s.n), nSteps, s.n);
+                keel::MutArrayRef<keel::f64>(xm.dataMut<keel::f64>(), nSteps * s.n), nSteps, s.n);
         }
     }
     const keel::MatRef<keel::f64> aRef =
@@ -142,7 +143,7 @@ Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
                     0, 0, "lsim", "", "numkit:lsim:x0");
     }
 
-    keel::Array<keel::f64> uCol = uIn.toDoubleArray(mr);
+    keel::Array<keel::f64> uCol = coerce::toDoubleArray(uIn, mr);
     if (uTransposed && nSteps > 0u && nu > 0u) {
         keel::Array<keel::f64> transposed(nSteps * nu, 0.0, mr);
         keel::discard(stem::control::transpose_2d(
@@ -157,22 +158,22 @@ Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
     if (ny == 0u)
         return yOut;
 
-    const auto a = av.toDoubleArray(mr);
-    const auto b = bv.toDoubleArray(mr);
-    const auto c = cv.toDoubleArray(mr);
-    keel::Array<keel::f64> d = dv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto b = coerce::toDoubleArray(bv, mr);
+    const auto c = coerce::toDoubleArray(cv, mr);
+    keel::Array<keel::f64> d = coerce::toDoubleArray(dv, mr);
     if (d.size() != ny * nu) {
         const keel::f64 dFill = (d.size() == 1u) ? d[0] : 0.0;
         d = keel::Array<keel::f64>(ny * nu, dFill, mr);
     }
     const keel::Array<keel::f64> x0 =
-        (x0In.numel() == n && n > 0u) ? x0In.toDoubleArray(mr) : keel::Array<keel::f64>(mr);
+        (x0In.numel() == n && n > 0u) ? coerce::toDoubleArray(x0In, mr) : keel::Array<keel::f64>(mr);
     const keel::f64 ts = structs::field(sd, "Ts").toScalar();
 
     keel::MutMatRef<keel::f64> xRef{};
     if (xOut && nSteps > 0u && n > 0u) {
         xRef = keel::MutMatRef<keel::f64>(
-            keel::MutArrayRef<keel::f64>(xOut->doubleDataMut(), nSteps * n), nSteps, n);
+            keel::MutArrayRef<keel::f64>(xOut->dataMut<keel::f64>(), nSteps * n), nSteps, n);
     }
     keel::discard(stem::control::simulate_mimo_ex(
         (n > 0u) ? keel::MatRef<keel::f64>(a.as_ref(), n, n) : keel::MatRef<keel::f64>{},
@@ -182,7 +183,7 @@ Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
         ts, tVec,
         (nu > 0u) ? keel::MatRef<keel::f64>(uCol.as_ref(), nSteps, nu) : keel::MatRef<keel::f64>{},
         x0.as_ref(),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), nSteps * ny), nSteps, ny),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.dataMut<keel::f64>(), nSteps * ny), nSteps, ny),
         xRef, useFoh, mr));
     return yOut;
 }
@@ -208,7 +209,7 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
                   const Value &x0In, bool useFoh, Value *xOut, keel::Allocator *mr)
 {
     verifyLsimInputs(uIn, tIn, x0In);
-    const auto t = tIn.toDoubleArray(mr);
+    const auto t = coerce::toDoubleArray(tIn, mr);
 
     const bool isSS = detail::isLtiKind(sys, "ss");
     if (isSS) {
@@ -233,9 +234,9 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
     if (uIn.isComplex() || (isSS && x0In.isComplex())) {
         const keel::usize nSteps = t.size();
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto uC = uIn.viewComplex(scratch);
+        const auto uC = coerce::viewComplex(uIn, scratch);
         const auto x0C = (isSS && x0In.numel() == s.n && s.n > 0u)
-            ? x0In.viewComplex(scratch)
+            ? coerce::viewComplex(x0In, scratch)
             : keel::ArrayRef<keel::c64>{};
         Value yOut = Value::matrix(nSteps, 1u, ValueType::COMPLEX, mr);
         Value xm;
@@ -244,22 +245,22 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
             xm = Value::matrix(nSteps, s.n, ValueType::COMPLEX, mr);
             if (nSteps > 0u && s.n > 0u) {
                 xRef = keel::MutMatRef<keel::c64>(
-                    keel::MutArrayRef<keel::c64>(xm.complexDataMut(), nSteps * s.n), nSteps, s.n);
+                    keel::MutArrayRef<keel::c64>(xm.dataMut<keel::c64>(), nSteps * s.n), nSteps, s.n);
             }
         }
         const keel::MatRef<keel::f64> aRef =
             (s.n > 0u) ? keel::MatRef<keel::f64>(s.a.as_ref(), s.n, s.n) : keel::MatRef<keel::f64>{};
         keel::discard(stem::control::simulate_siso_complex(
             aRef, s.b.as_ref(), s.c.as_ref(), s.d, s.ts, t.as_ref(),
-            uC, x0C, keel::MutArrayRef<keel::c64>(yOut.complexDataMut(), nSteps), xRef, mr));
+            uC, x0C, keel::MutArrayRef<keel::c64>(yOut.dataMut<keel::c64>(), nSteps), xRef, mr));
         if (xOut) *xOut = keel::move(xm);
         return yOut;
     }
 
-    const auto u = uIn.toDoubleArray(mr);
+    const auto u = coerce::toDoubleArray(uIn, mr);
     const keel::Array<keel::f64> x0 =
         (isSS && x0In.numel() == s.n && s.n > 0u)
-            ? x0In.toDoubleArray(mr)
+            ? coerce::toDoubleArray(x0In, mr)
             : keel::Array<keel::f64>(s.n, 0.0, mr);
     if (s.ts <= 0.0 && useFoh) {
         const keel::usize nSteps = t.size();
@@ -270,14 +271,14 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
             xm = Value::matrix(nSteps, s.n, ValueType::DOUBLE, mr);
             if (nSteps > 0u && s.n > 0u) {
                 trajRef = keel::MutMatRef<keel::f64>(
-                    keel::MutArrayRef<keel::f64>(xm.doubleDataMut(), nSteps * s.n), nSteps, s.n);
+                    keel::MutArrayRef<keel::f64>(xm.dataMut<keel::f64>(), nSteps * s.n), nSteps, s.n);
             }
         }
         const keel::MatRef<keel::f64> aRef =
             (s.n > 0u) ? keel::MatRef<keel::f64>(s.a.as_ref(), s.n, s.n) : keel::MatRef<keel::f64>{};
         keel::discard(stem::control::simulate_siso_foh(
             aRef, s.b.as_ref(), s.c.as_ref(), s.d, s.ts, t.as_ref(), u.as_ref(), x0.as_ref(),
-            keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), nSteps), trajRef, mr));
+            keel::MutArrayRef<keel::f64>(yOut.dataMut<keel::f64>(), nSteps), trajRef, mr));
         if (xOut) *xOut = keel::move(xm);
         return yOut;
     }
@@ -299,13 +300,13 @@ void runMimoStepOrImpulse(const Value &model, const Value &tIn, bool isImpulse,
         xOut = Value::matrix3dUninit(nSteps, m.n, m.nu, ValueType::DOUBLE, mr);
         if (nSteps > 0u && m.n > 0u && m.nu > 0u) {
             xVol = keel::MutVolRef<keel::f64>(
-                keel::MutArrayRef<keel::f64>(xOut.doubleDataMut(), nSteps * m.n * m.nu),
+                keel::MutArrayRef<keel::f64>(xOut.dataMut<keel::f64>(), nSteps * m.n * m.nu),
                 nSteps, m.n, m.nu);
         }
     }
     if (nSteps > 0u && m.ny > 0u && m.nu > 0u) {
         keel::MutVolRef<keel::f64> yVol(
-            keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), nSteps * m.ny * m.nu),
+            keel::MutArrayRef<keel::f64>(yOut.dataMut<keel::f64>(), nSteps * m.ny * m.nu),
             nSteps, m.ny, m.nu);
         keel::discard(stem::control::simulate_mimo_step_impulse(
             (m.n > 0u) ? keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n) : keel::MatRef<keel::f64>{},
@@ -385,7 +386,7 @@ void initial(const Value &sys, const Value &x0Arg, const Value &tArg,
     const keel::usize nSteps = t.size();
     keel::Array<keel::f64> x0(m.n, 0.0, scratch.allocator());
     if (x0Arg.numel() == m.n && m.n > 0u) {
-        x0 = x0Arg.toDoubleArray(scratch.allocator());
+        x0 = coerce::toDoubleArray(x0Arg, scratch.allocator());
     } else if (x0Arg.numel() != 0u) {
         throw Error("initial: x0 length must equal the number of states",
                     0, 0, "initial", "", "numkit:initial:x0");
@@ -397,7 +398,7 @@ void initial(const Value &sys, const Value &x0Arg, const Value &tArg,
         xOut = Value::matrix(nSteps, m.n, ValueType::DOUBLE, mr);
         if (nSteps > 0u && m.n > 0u) {
             xRef = keel::MutMatRef<keel::f64>(
-                keel::MutArrayRef<keel::f64>(xOut.doubleDataMut(), nSteps * m.n), nSteps, m.n);
+                keel::MutArrayRef<keel::f64>(xOut.dataMut<keel::f64>(), nSteps * m.n), nSteps, m.n);
         }
     }
     const keel::Array<keel::f64> uZeros(nSteps * m.nu, 0.0, scratch.allocator());
@@ -409,7 +410,7 @@ void initial(const Value &sys, const Value &x0Arg, const Value &tArg,
         m.ts, t.as_ref(),
         (m.nu > 0u) ? keel::MatRef<keel::f64>(uZeros.as_ref(), nSteps, m.nu) : keel::MatRef<keel::f64>{},
         x0.as_ref(),
-        (m.ny > 0u && nSteps > 0u) ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), nSteps * m.ny), nSteps, m.ny) : keel::MutMatRef<keel::f64>{},
+        (m.ny > 0u && nSteps > 0u) ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.dataMut<keel::f64>(), nSteps * m.ny), nSteps, m.ny) : keel::MutMatRef<keel::f64>{},
         xRef, false, scratch.allocator()));
     if (outs.size() >= 1u) outs[0] = keel::move(yOut);
     if (outs.size() >= 2u) outs[1] = fromCol(t.as_ref(), mr);
@@ -454,7 +455,7 @@ void lsim(const Value &sys, const Value &u, const Value &t, const Value &x0,
     Value y = runLsimCore(sys, u, tGrid, x0Val, useFoh,
                           outs.size() >= 3u ? &xOut : nullptr, mr);
     if (outs.size() >= 1u) outs[0] = keel::move(y);
-    if (outs.size() >= 2u) outs[1] = fromCol(tGrid.toDoubleArray(mr).as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(coerce::toDoubleArray(tGrid, mr).as_ref(), mr);
     if (outs.size() >= 3u) outs[2] = keel::move(xOut);
 }
 

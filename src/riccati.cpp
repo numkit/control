@@ -9,6 +9,7 @@
 #include <stem/control.h>
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -19,7 +20,7 @@ Value polesToValue(keel::ArrayRef<keel::c64> l, keel::Allocator *mr)
     const keel::usize n = l.size();
     if (n == 0u || keel::vmath::max_abs_imag(l.data(), n) == 0.0) {
         Value out = Value::matrix(n, 1u, ValueType::DOUBLE, mr);
-        if (n > 0u) keel::vmath::real(l.data(), out.doubleDataMut(), n);
+        if (n > 0u) keel::vmath::real(l.data(), out.dataMut<keel::f64>(), n);
         return out;
     }
     return fromCol(l, mr);
@@ -62,14 +63,14 @@ void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::c64> poles(n, keel::c64(0.0, 0.0), scratch.allocator());
 
-    const keel::MatRef<keel::f64> aRef(av.viewDouble(scratch), n, n);
-    const keel::MatRef<keel::f64> bRef(bv.viewDouble(scratch), n, m);
-    const keel::MatRef<keel::f64> qRef(qv.viewDouble(scratch), n, n);
-    const keel::MatRef<keel::f64> rRef(r.viewDouble(scratch), m, m);
-    const keel::MatRef<keel::f64> sRef = hasS ? keel::MatRef<keel::f64>(opts[0].viewDouble(scratch), n, m) : keel::MatRef<keel::f64>{};
-    const keel::MatRef<keel::f64> eRef = hasE ? keel::MatRef<keel::f64>(opts[1].viewDouble(scratch), n, n) : keel::MatRef<keel::f64>{};
-    const keel::MutMatRef<keel::f64> xRef(keel::MutArrayRef<keel::f64>(xOut.doubleDataMut(), n * n), n, n);
-    const keel::MutMatRef<keel::f64> gRef(keel::MutArrayRef<keel::f64>(gOut.doubleDataMut(), m * n), m, n);
+    const keel::MatRef<keel::f64> aRef(coerce::viewDouble(av, scratch), n, n);
+    const keel::MatRef<keel::f64> bRef(coerce::viewDouble(bv, scratch), n, m);
+    const keel::MatRef<keel::f64> qRef(coerce::viewDouble(qv, scratch), n, n);
+    const keel::MatRef<keel::f64> rRef(coerce::viewDouble(r, scratch), m, m);
+    const keel::MatRef<keel::f64> sRef = hasS ? keel::MatRef<keel::f64>(coerce::viewDouble(opts[0], scratch), n, m) : keel::MatRef<keel::f64>{};
+    const keel::MatRef<keel::f64> eRef = hasE ? keel::MatRef<keel::f64>(coerce::viewDouble(opts[1], scratch), n, n) : keel::MatRef<keel::f64>{};
+    const keel::MutMatRef<keel::f64> xRef(keel::MutArrayRef<keel::f64>(xOut.dataMut<keel::f64>(), n * n), n, n);
+    const keel::MutMatRef<keel::f64> gRef(keel::MutArrayRef<keel::f64>(gOut.dataMut<keel::f64>(), m * n), m, n);
 
     const auto st = (hasS || hasE)
         ? (discrete

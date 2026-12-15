@@ -7,6 +7,7 @@
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -38,8 +39,8 @@ Value packDiscretized(keel::ArrayRef<keel::f64> ad, keel::ArrayRef<keel::f64> bd
     if (origKind == "zpk") {
         Value zv = detail::polyRoots(numV, mr);
         Value pv = detail::polyRoots(denV, mr);
-        const auto numArr = numV.toDoubleArray(mr);
-        const auto denArr = denV.toDoubleArray(mr);
+        const auto numArr = coerce::toDoubleArray(numV, mr);
+        const auto denArr = coerce::toDoubleArray(denV, mr);
         const auto numTrim = stem::control::poly_strip_leading(numArr.as_ref());
         const auto denTrim = stem::control::poly_strip_leading(denArr.as_ref());
         const keel::f64 k = (!numTrim.empty() && !denTrim.empty() && denTrim[0] != 0.0)
@@ -109,7 +110,7 @@ Value c2dMimoSs(const Value &sys, keel::f64 ts, keel::StringRef method, keel::Al
     keel::Array<keel::f64> cd(ny * n, 0.0, mr);
     keel::Array<keel::f64> dd(ny * nu, 0.0, mr);
     Value gVal = createEye(n, n + nu, ValueType::DOUBLE, mr);
-    keel::MutArrayRef<keel::f64> gRef(gVal.doubleDataMut(), n * (n + nu));
+    keel::MutArrayRef<keel::f64> gRef(gVal.dataMut<keel::f64>(), n * (n + nu));
 
     if (method.empty() || method == "zoh") {
         if (n > 0u && nu > 0u) {

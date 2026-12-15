@@ -13,6 +13,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control::detail {
 
@@ -78,8 +79,8 @@ bool toLtiPoly(const Value &v, LtiPoly &out, keel::Allocator *mr)
     if (isSisoZpk(v)) {
         const Value &d = *ltiDataPtr(v);
         auto [numV, denV] = zp2tf<2>(numkit::structs::field(d, "z"), numkit::structs::field(d, "p"), numkit::structs::field(d, "k"), mr);
-        out.num = numV.toDoubleArray(mr);
-        out.den = denV.toDoubleArray(mr);
+        out.num = numkit::coerce::toDoubleArray(numV, mr);
+        out.den = numkit::coerce::toDoubleArray(denV, mr);
         out.ts = numkit::structs::hasField(d, "Ts") ? numkit::structs::field(d, "Ts").toScalar() : 0.0;
         return true;
     }
@@ -103,9 +104,9 @@ bool toLtiPoly(const Value &v, LtiPoly &out, keel::Allocator *mr)
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const auto res = stem::control::ss2tf(
-            keel::MatRef<keel::f64>(av.viewDouble(scratch), n, n),
-            keel::MatRef<keel::f64>(bv.viewDouble(scratch), n, 1u),
-            cv.viewDouble(scratch),
+            keel::MatRef<keel::f64>(numkit::coerce::viewDouble(av, scratch), n, n),
+            keel::MatRef<keel::f64>(numkit::coerce::viewDouble(bv, scratch), n, 1u),
+            numkit::coerce::viewDouble(cv, scratch),
             dVal, 0u, mr);
         if (!res.is_ok()) return false;
         out.num = res->num.clone();
@@ -129,8 +130,8 @@ Value buildTfObject(keel::ArrayRef<keel::f64> num, keel::ArrayRef<keel::f64> den
     const keel::usize len = keel::max(ns.size(), ds.size());
     Value nv = Value::matrix(1u, len, ValueType::DOUBLE, mr);
     Value dv = Value::matrix(1u, len, ValueType::DOUBLE, mr);
-    if (!ns.empty()) keel::copy_n(ns.data(), ns.size(), nv.doubleDataMut() + (len - ns.size()));
-    if (!ds.empty()) keel::copy_n(ds.data(), ds.size(), dv.doubleDataMut() + (len - ds.size()));
+    if (!ns.empty()) keel::copy_n(ns.data(), ns.size(), nv.dataMut<keel::f64>() + (len - ns.size()));
+    if (!ds.empty()) keel::copy_n(ds.data(), ds.size(), dv.dataMut<keel::f64>() + (len - ds.size()));
     Value s = taggedLtiStruct("tf", ts, mr);
     numkit::structs::fieldMut(s, "num") = keel::move(nv);
     numkit::structs::fieldMut(s, "den") = keel::move(dv);
@@ -318,8 +319,8 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
             return;
         }
         Value out = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
-        out.doubleDataMut()[0] = keel::as<keel::f64>(ny);
-        out.doubleDataMut()[1] = keel::as<keel::f64>(nu);
+        out.dataMut<keel::f64>()[0] = keel::as<keel::f64>(ny);
+        out.dataMut<keel::f64>()[1] = keel::as<keel::f64>(nu);
         outs[0] = keel::move(out);
     });
 

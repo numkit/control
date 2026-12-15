@@ -8,6 +8,7 @@
 #include <stem/control.h>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -17,8 +18,8 @@ void checkTf2zp(const Value &num, const Value &den,
                 keel::Array<keel::f64> &numOut, keel::Array<keel::f64> &denOut,
                 keel::Allocator *mr)
 {
-    const auto nr = num.toDoubleArray(mr);
-    const auto dr = den.toDoubleArray(mr);
+    const auto nr = coerce::toDoubleArray(num, mr);
+    const auto dr = coerce::toDoubleArray(den, mr);
     const auto ns = stem::control::poly_strip_leading(nr.as_ref());
     const auto ds = stem::control::poly_strip_leading(dr.as_ref());
     numOut = keel::Array<keel::f64>(ns, mr);
@@ -32,12 +33,12 @@ void checkTf2ss(const Value &num, const Value &den,
                 keel::Array<keel::f64> &numOut, keel::Array<keel::f64> &denOut,
                 keel::Allocator *mr)
 {
-    const auto dr = den.toDoubleArray(mr);
+    const auto dr = coerce::toDoubleArray(den, mr);
     const auto ds = stem::control::poly_strip_leading(dr.as_ref());
     denOut = keel::Array<keel::f64>(ds, mr);
     if (denOut.empty() || denOut[0] == 0.0)
         throw Error("tf2ss: invalid denominator", 0, 0, "tf2ss", "", "numkit:tf2ss:den");
-    numOut = num.toDoubleArray(mr);
+    numOut = coerce::toDoubleArray(num, mr);
     if (numOut.size() > denOut.size())
         throw Error("tf2ss: numerator longer than denominator (improper system)",
                     0, 0, "tf2ss", "", "numkit:tf2ss:improper");
@@ -60,8 +61,8 @@ keel::Pair<Value, Value>
 cancelTf(const Value &numV, const Value &denV, keel::f64 tol, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto numR = numV.toDoubleArray(scratch.allocator());
-    const auto denR = denV.toDoubleArray(scratch.allocator());
+    const auto numR = coerce::toDoubleArray(numV, scratch.allocator());
+    const auto denR = coerce::toDoubleArray(denV, scratch.allocator());
     const auto res = stem::control::minreal_tf(numR.as_ref(), denR.as_ref(), tol, scratch.allocator());
     if (!res.is_ok())
         throw Error("minreal: denominator is identically zero",
@@ -124,11 +125,11 @@ void zp2tf(const Value &z, const Value &p, const Value &k,
 
     if (num.numel() == 0u) {
         num = Value::matrix(1u, 1u, ValueType::DOUBLE, mr);
-        num.doubleDataMut()[0] = 1.0;
+        num.dataMut<keel::f64>()[0] = 1.0;
     }
     if (den.numel() == 0u) {
         den = Value::matrix(1u, 1u, ValueType::DOUBLE, mr);
-        den.doubleDataMut()[0] = 1.0;
+        den.dataMut<keel::f64>()[0] = 1.0;
     }
 
     const keel::f64 kVal = k.toScalar();
@@ -171,7 +172,7 @@ void ss2tf(const Value &a, const Value &b, const Value &c, const Value &d, const
     if (d.numel() > 0u) {
         const keel::usize dRows = (d.dims().rows() == 0u) ? 1u : d.dims().rows();
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto dRef = d.viewDouble(scratch);
+        const auto dRef = coerce::viewDouble(d, scratch);
         const keel::usize idx = inIdx * dRows;
         dScalar = (idx < dRef.size()) ? dRef[idx] : dRef[0];
     }
@@ -186,9 +187,9 @@ void ss2tf(const Value &a, const Value &b, const Value &c, const Value &d, const
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Allocator *sa = scratch.allocator();
-    const auto av = a.viewDouble(scratch);
-    const auto bv = (b.dims().cols() == nin) ? b.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-    const auto cv = c.viewDouble(scratch);
+    const auto av = coerce::viewDouble(a, scratch);
+    const auto bv = (b.dims().cols() == nin) ? coerce::viewDouble(b, scratch) : keel::ArrayRef<keel::f64>{};
+    const auto cv = coerce::viewDouble(c, scratch);
 
     keel::Array<keel::f64> bBuf(n * nin, 0.0, sa);
     if (!bv.empty())

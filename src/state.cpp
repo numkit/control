@@ -10,6 +10,7 @@
 #include <keel/core.h>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -127,8 +128,8 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
     }
 
     if (av.isComplex() || bv.isComplex()) {
-        const auto a = av.toComplexArray(mr);
-        const auto b = bv.toComplexArray(mr);
+        const auto a = coerce::toComplexArray(av, mr);
+        const auto b = coerce::toComplexArray(bv, mr);
         keel::Array<keel::c64> co(n * (n * m), keel::c64(0.0, 0.0), mr);
         keel::discard(stem::control::ctrb(
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
@@ -137,8 +138,8 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
         return fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::COMPLEX, mr);
     }
 
-    const auto a = av.toDoubleArray(mr);
-    const auto b = bv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto b = coerce::toDoubleArray(bv, mr);
     keel::Array<keel::f64> co(n * (n * m), 0.0, mr);
     keel::discard(stem::control::ctrb(
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
@@ -163,8 +164,8 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
     }
 
     if (av.isComplex() || cv.isComplex()) {
-        const auto a = av.toComplexArray(mr);
-        const auto c = cv.toComplexArray(mr);
+        const auto a = coerce::toComplexArray(av, mr);
+        const auto c = coerce::toComplexArray(cv, mr);
         keel::Array<keel::c64> ob((n * p) * n, keel::c64(0.0, 0.0), mr);
         keel::discard(stem::control::obsv(
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
@@ -173,8 +174,8 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
         return fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::COMPLEX, mr);
     }
 
-    const auto a = av.toDoubleArray(mr);
-    const auto c = cv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto c = coerce::toDoubleArray(cv, mr);
     keel::Array<keel::f64> ob((n * p) * n, 0.0, mr);
     keel::discard(stem::control::obsv(
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
@@ -231,7 +232,7 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
 
-    const auto a = abc.a.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(abc.a, mr);
     keel::Array<keel::f64> w(n * n, 0.0, mr);
     const auto gt = (gm.kind == 'c')
         ? stem::control::GramType::Controllability
@@ -239,7 +240,7 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
     keel::Error st = keel::Error::ok();
     if (gm.kind == 'c') {
         const keel::usize m = abc.b.dims().cols();
-        const auto b = abc.b.toDoubleArray(mr);
+        const auto b = coerce::toDoubleArray(abc.b, mr);
         const auto bcRef = (m > 0u) ? keel::MatRef<keel::f64>(b.as_ref(), n, m) : keel::MatRef<keel::f64>{};
         st = gm.chol
             ? stem::control::gram_cholesky(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
@@ -248,7 +249,7 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
                                   keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
     } else {
         const keel::usize p = abc.c.dims().rows();
-        const auto c = abc.c.toDoubleArray(mr);
+        const auto c = coerce::toDoubleArray(abc.c, mr);
         const auto bcRef = (p > 0u) ? keel::MatRef<keel::f64>(c.as_ref(), p, n) : keel::MatRef<keel::f64>{};
         st = gm.chol
             ? stem::control::gram_cholesky(keel::MatRef<keel::f64>(a.as_ref(), n, n), bcRef, gt, discrete,
@@ -272,10 +273,10 @@ void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
     const keel::usize p = abc.c.dims().rows();
     const bool discrete = (detail::ltiSampleTime(sys) != 0.0);
 
-    const auto a = abc.a.toDoubleArray(mr);
-    const auto b = abc.b.toDoubleArray(mr);
-    const auto c = abc.c.toDoubleArray(mr);
-    const auto d = abc.d.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(abc.a, mr);
+    const auto b = coerce::toDoubleArray(abc.b, mr);
+    const auto c = coerce::toDoubleArray(abc.c, mr);
+    const auto d = coerce::toDoubleArray(abc.d, mr);
 
     keel::Array<keel::f64> pOut(p * p, 0.0, mr);
     keel::Array<keel::f64> qOut(n * n, 0.0, mr);
@@ -296,7 +297,7 @@ void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
         }
         st = stem::control::covar(aRef, bRef, cRef, dRef, ws, discrete, pRef, qRef, mr);
     } else {
-        const auto w = wv.toDoubleArray(mr);
+        const auto w = coerce::toDoubleArray(wv, mr);
         const keel::MatRef<keel::f64> wRef = (m > 0u) ? keel::MatRef<keel::f64>(w.as_ref(), m, m) : keel::MatRef<keel::f64>{};
         if (m > 0u && !stem::control::is_psd_symmetric(wRef, mr)) {
             throw Error("covar: white-noise intensity matrix W must be symmetric positive semidefinite",
@@ -318,10 +319,10 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
     const bool wantComplex = (av.isComplex() || bv.isComplex());
 
     const Value pNorm = pv.isComplex()
-        ? fromCol(pv.toComplexArray(mr).as_ref(), mr)
-        : fromCol(pv.toDoubleArray(mr).as_ref(), mr);
+        ? fromCol(coerce::toComplexArray(pv, mr).as_ref(), mr)
+        : fromCol(coerce::toDoubleArray(pv, mr).as_ref(), mr);
     const Value coeffs = detail::polyFromRoots(pNorm, mr);
-    const auto c = coeffs.toDoubleArray(mr);
+    const auto c = coerce::toDoubleArray(coeffs, mr);
     if (c.size() != n + 1u)
         throw Error("acker: poly(p) returned unexpected length", 0, 0, "acker", "", "numkit:acker:poly");
 
@@ -331,20 +332,20 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
     }
 
     if (wantComplex) {
-        const auto a = av.toComplexArray(mr);
-        const auto b = bv.toComplexArray(mr);
+        const auto a = coerce::toComplexArray(av, mr);
+        const auto b = coerce::toComplexArray(bv, mr);
         Value out = Value::matrix(1u, n, ValueType::COMPLEX, mr);
         if (!stem::control::acker_from_poly(
                 keel::MatRef<keel::c64>(a.as_ref(), n, n), b.as_ref(), c.as_ref(),
-                keel::MutArrayRef<keel::c64>(out.complexDataMut(), n), mr).is_ok()) {
+                keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), n), mr).is_ok()) {
             throw Error("acker: controllability matrix is singular (system is uncontrollable)",
                         0, 0, "acker", "", "numkit:acker:singular");
         }
         return out;
     }
 
-    const auto a = av.toDoubleArray(mr);
-    const auto b = bv.toDoubleArray(mr);
+    const auto a = coerce::toDoubleArray(av, mr);
+    const auto b = coerce::toDoubleArray(bv, mr);
     keel::Array<keel::f64> k(n, 0.0, mr);
     if (!stem::control::acker_from_poly(
             keel::MatRef<keel::f64>(a.as_ref(), n, n), b.as_ref(), c.as_ref(),
@@ -369,16 +370,16 @@ void place(const Value &a, const Value &b, const Value &p,
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto aArr = a.viewDouble(scratch);
-    const auto bArr = b.viewDouble(scratch);
-    const auto pCplx = p.viewComplex(scratch);
+    const auto aArr = coerce::viewDouble(a, scratch);
+    const auto bArr = coerce::viewDouble(b, scratch);
+    const auto pCplx = coerce::viewComplex(p, scratch);
     Value kOut = Value::matrix(m, n, ValueType::DOUBLE, mr);
     keel::f64 prec = 0.0;
     const keel::Error err = stem::control::place_mimo(
         keel::MatRef<keel::f64>(aArr, n, n),
         keel::MatRef<keel::f64>(bArr, n, m),
         pCplx,
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(kOut.doubleDataMut(), m * n), m, n),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(kOut.dataMut<keel::f64>(), m * n), m, n),
         &prec, scratch.allocator());
     if (!err.is_ok()) {
         if (err.code == keel::ErrorCode::InvalidArgument) {

@@ -12,6 +12,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -33,14 +34,14 @@ Value padToLen(const Value &row, keel::usize targetLen, bool padRight, keel::All
     if (n >= targetLen) {
         if (row.isComplex()) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            return fromRow(row.viewComplex(scratch), mr);
+            return fromRow(coerce::viewComplex(row, scratch), mr);
         }
         Value r = Value::forDimsUninit(Dims(1u, n), ValueType::DOUBLE, mr);
-        row.copyAsDouble(r.doubleDataMut());
+        coerce::copyAsDouble(row, r.dataMut<keel::f64>());
         return r;
     }
     Value out = Value::matrix(1u, targetLen, ValueType::DOUBLE, mr);
-    row.copyAsDouble(padRight ? out.doubleDataMut() : (out.doubleDataMut() + (targetLen - n)));
+    coerce::copyAsDouble(row, padRight ? out.dataMut<keel::f64>() : (out.dataMut<keel::f64>() + (targetLen - n)));
     return out;
 }
 
@@ -56,10 +57,10 @@ Value colVec(const Value &v, keel::Allocator *mr)
     const keel::usize n = v.numel();
     if (v.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return fromCol(v.viewComplex(scratch), mr);
+        return fromCol(coerce::viewComplex(v, scratch), mr);
     }
     Value r = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
-    v.copyAsDouble(r.doubleDataMut());
+    coerce::copyAsDouble(v, r.dataMut<keel::f64>());
     return r;
 }
 
@@ -152,7 +153,7 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
                 const keel::usize idx = c * io.ny + r;
                 const Value &zi = zv.isCell() ? cells::at(zv, idx) : zv;
                 const Value &pi = pv.isCell() ? cells::at(pv, idx) : pv;
-                const keel::f64 kij = kv.numel() > 1u ? kv.doubleData()[idx] : kv.toScalar();
+                const keel::f64 kij = kv.numel() > 1u ? kv.data<keel::f64>()[idx] : kv.toScalar();
                 auto [nij, dij] = zp2tf<2>(zi, pi, Value::scalar(kij, mr), mr);
                 const keel::usize L = keel::max(nij.numel(), dij.numel());
                 cells::atMut(numOut, idx) = padToLen(nij, L, false, mr);
@@ -176,7 +177,7 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
             Value denOut = cells::fromGrid(io.ny, io.nu, mr, [&](keel::usize iy, keel::usize iu) {
                 if (n == 0u) {
                     const keel::f64 dVal = dv.dims().rows() == io.ny && dv.dims().cols() == io.nu
-                        ? dv.doubleData()[iu * io.ny + iy] : (dv.numel() > 0u ? dv.toScalar() : 0.0);
+                        ? dv.data<keel::f64>()[iu * io.ny + iy] : (dv.numel() > 0u ? dv.toScalar() : 0.0);
                     cells::atMut(numOut, iu * io.ny + iy) = Value::scalar(dVal, mr);
                     return Value::scalar(1.0, mr);
                 }
@@ -185,13 +186,13 @@ void tfdata(const Value &sys, keel::ArrayRef<Value> opts,
                 if (dv.dims().rows() == io.ny && dv.dims().cols() == io.nu) {
                     drow = indexRows(dv, &iy, 1u, scratch.allocator());
                 } else if (dv.numel() > 0u) {
-                    keel::fill_n(drow.doubleDataMut(), io.nu, dv.toScalar());
+                    keel::fill_n(drow.dataMut<keel::f64>(), io.nu, dv.toScalar());
                 }
                 auto [nij, dij] = ss2tf<2>(av, bv, crow, drow,
                                            Value::scalar(keel::as<keel::f64>(iu + 1u), scratch.allocator()),
                                            mr);
                 if (const auto minRes = stem::control::minreal_tf(
-                        nij.viewDouble(scratch), dij.viewDouble(scratch), 1e-9, scratch.allocator());
+                        coerce::viewDouble(nij, scratch), coerce::viewDouble(dij, scratch), 1e-9, scratch.allocator());
                     minRes.is_ok()) {
                     nij = fromRow(minRes->num.as_ref(), mr);
                     dij = fromRow(minRes->den.as_ref(), mr);
@@ -249,7 +250,7 @@ void zpkdata(const Value &sys, keel::ArrayRef<Value> opts,
             const keel::usize idx = c * io.ny + r;
             auto [z0, p0, k0] = tf2zp<3>(cells::at(numCell, idx), cells::at(denCell, idx), mr);
             cells::atMut(pCell, idx) = colVec(p0, mr);
-            kMat.doubleDataMut()[idx] = k0.toScalar();
+            kMat.dataMut<keel::f64>()[idx] = k0.toScalar();
             return colVec(z0, mr);
         });
         if (outs.size() >= 1u) outs[0] = keel::move(zCell);
@@ -340,11 +341,11 @@ void frdata(const Value &sys, keel::ArrayRef<Value> opts,
             const Dims d3(1u, 1u, nw);
             if (rv.isComplex()) {
                 Value r3 = Value::forDimsUninit(d3, ValueType::COMPLEX, mr);
-                rv.copyAsComplex(r3.complexDataMut());
+                coerce::copyAsComplex(rv, r3.dataMut<keel::c64>());
                 outs[0] = keel::move(r3);
             } else {
                 Value r3 = Value::forDimsUninit(d3, ValueType::DOUBLE, mr);
-                rv.copyAsDouble(r3.doubleDataMut());
+                coerce::copyAsDouble(rv, r3.dataMut<keel::f64>());
                 outs[0] = keel::move(r3);
             }
         }
@@ -362,24 +363,24 @@ void ord2(const Value &wnVal, const Value &zVal,
         if (outs.size() >= 1u) outs[0] = Value::scalar(1.0, mr);
         if (outs.size() >= 2u) {
             Value den = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
-            den.doubleDataMut()[0] = 1.0;
-            den.doubleDataMut()[1] = 2.0 * z * wn;
-            den.doubleDataMut()[2] = wn * wn;
+            den.dataMut<keel::f64>()[0] = 1.0;
+            den.dataMut<keel::f64>()[1] = 2.0 * z * wn;
+            den.dataMut<keel::f64>()[2] = wn * wn;
             outs[1] = keel::move(den);
         }
         return;
     }
     Value a = Value::matrix(2u, 2u, ValueType::DOUBLE, mr);
-    a.doubleDataMut()[0] = 0.0;
-    a.doubleDataMut()[1] = -wn * wn;
-    a.doubleDataMut()[2] = 1.0;
-    a.doubleDataMut()[3] = -2.0 * z * wn;
+    a.dataMut<keel::f64>()[0] = 0.0;
+    a.dataMut<keel::f64>()[1] = -wn * wn;
+    a.dataMut<keel::f64>()[2] = 1.0;
+    a.dataMut<keel::f64>()[3] = -2.0 * z * wn;
     Value b = Value::matrix(2u, 1u, ValueType::DOUBLE, mr);
-    b.doubleDataMut()[0] = 0.0;
-    b.doubleDataMut()[1] = 1.0;
+    b.dataMut<keel::f64>()[0] = 0.0;
+    b.dataMut<keel::f64>()[1] = 1.0;
     Value c = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
-    c.doubleDataMut()[0] = 1.0;
-    c.doubleDataMut()[1] = 0.0;
+    c.dataMut<keel::f64>()[0] = 1.0;
+    c.dataMut<keel::f64>()[1] = 0.0;
     outs[0] = keel::move(a);
     if (outs.size() >= 2u) outs[1] = keel::move(b);
     if (outs.size() >= 3u) outs[2] = keel::move(c);
@@ -405,13 +406,13 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
         Value bNew = Value::matrix(n, m, ValueType::COMPLEX, mr);
         Value cNew = Value::matrix(p, n, ValueType::COMPLEX, mr);
         if (!stem::control::ss_similarity_transform(
-                keel::MatRef<keel::c64>(av.viewComplex(scratch), n, n),
-                keel::MatRef<keel::c64>(bv.viewComplex(scratch), n, m),
-                keel::MatRef<keel::c64>(cv.viewComplex(scratch), p, n),
-                keel::MatRef<keel::c64>(tc.viewComplex(scratch), n, n),
-                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(aNew.complexDataMut(), n * n), n, n),
-                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(bNew.complexDataMut(), n * m), n, m),
-                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(cNew.complexDataMut(), p * n), p, n),
+                keel::MatRef<keel::c64>(coerce::viewComplex(av, scratch), n, n),
+                keel::MatRef<keel::c64>(coerce::viewComplex(bv, scratch), n, m),
+                keel::MatRef<keel::c64>(coerce::viewComplex(cv, scratch), p, n),
+                keel::MatRef<keel::c64>(coerce::viewComplex(tc, scratch), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(aNew.dataMut<keel::c64>(), n * n), n, n),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(bNew.dataMut<keel::c64>(), n * m), n, m),
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(cNew.dataMut<keel::c64>(), p * n), p, n),
                 scratch.allocator()).is_ok()) {
             throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
         }
@@ -427,13 +428,13 @@ Value ss2ss(const Value &sys, const Value &t, keel::ArrayRef<Value> opts, keel::
     Value bNew = Value::matrix(n, m, ValueType::DOUBLE, mr);
     Value cNew = Value::matrix(p, n, ValueType::DOUBLE, mr);
     if (!stem::control::ss_similarity_transform(
-            keel::MatRef<keel::f64>(av.viewDouble(scratch), n, n),
-            keel::MatRef<keel::f64>(bv.viewDouble(scratch), n, m),
-            keel::MatRef<keel::f64>(cv.viewDouble(scratch), p, n),
-            keel::MatRef<keel::f64>(tc.viewDouble(scratch), n, n),
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(aNew.doubleDataMut(), n * n), n, n),
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(bNew.doubleDataMut(), n * m), n, m),
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(cNew.doubleDataMut(), p * n), p, n),
+            keel::MatRef<keel::f64>(coerce::viewDouble(av, scratch), n, n),
+            keel::MatRef<keel::f64>(coerce::viewDouble(bv, scratch), n, m),
+            keel::MatRef<keel::f64>(coerce::viewDouble(cv, scratch), p, n),
+            keel::MatRef<keel::f64>(coerce::viewDouble(tc, scratch), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(aNew.dataMut<keel::f64>(), n * n), n, n),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(bNew.dataMut<keel::f64>(), n * m), n, m),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(cNew.dataMut<keel::f64>(), p * n), p, n),
             scratch.allocator()).is_ok()) {
         throw Error("ss2ss: T is singular", 0, 0, "ss2ss", "", "numkit:ss2ss:singular");
     }
@@ -462,16 +463,16 @@ Value modred(const Value &sys, const Value &elim, const Value &method, keel::All
                     0, 0, "modred", "", "numkit:modred:dims");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto aRef = (n > 0u) ? keel::MatRef<keel::f64>(av.viewDouble(scratch), n, n) : keel::MatRef<keel::f64>{};
-    const auto bRef = (n > 0u && nu > 0u) ? keel::MatRef<keel::f64>(bv.viewDouble(scratch), n, nu) : keel::MatRef<keel::f64>{};
-    const auto cRef = (ny > 0u && n > 0u) ? keel::MatRef<keel::f64>(cv.viewDouble(scratch), ny, n) : keel::MatRef<keel::f64>{};
+    const auto aRef = (n > 0u) ? keel::MatRef<keel::f64>(coerce::viewDouble(av, scratch), n, n) : keel::MatRef<keel::f64>{};
+    const auto bRef = (n > 0u && nu > 0u) ? keel::MatRef<keel::f64>(coerce::viewDouble(bv, scratch), n, nu) : keel::MatRef<keel::f64>{};
+    const auto cRef = (ny > 0u && n > 0u) ? keel::MatRef<keel::f64>(coerce::viewDouble(cv, scratch), ny, n) : keel::MatRef<keel::f64>{};
     keel::MatRef<keel::f64> dRef{};
     if (dv.numel() == ny * nu && ny > 0u && nu > 0u)
-        dRef = keel::MatRef<keel::f64>(dv.viewDouble(scratch), ny, nu);
+        dRef = keel::MatRef<keel::f64>(coerce::viewDouble(dv, scratch), ny, nu);
     else if (dv.numel() >= 1u)
-        dRef = keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(dv.viewDouble(scratch).data(), 1u), 1u, 1u);
+        dRef = keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(coerce::viewDouble(dv, scratch).data(), 1u), 1u, 1u);
 
-    const auto elimVec = elim.isEmpty() ? keel::ArrayRef<keel::f64>{} : elim.viewDouble(scratch);
+    const auto elimVec = elim.isEmpty() ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(elim, scratch);
     const auto res = stem::control::modred_truncate(aRef, bRef, cRef, dRef, ny, nu, elimVec, scratch.allocator());
     if (!res.is_ok())
         throw Error("modred: state elimination index out of range.",

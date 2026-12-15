@@ -11,6 +11,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control {
 
@@ -24,7 +25,7 @@ keel::Array<keel::f64> charPoly(const Value &a, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> coeff(n + 1u, 0.0, mr);
     keel::discard(stem::control::char_poly(
-        keel::MatRef<keel::f64>(a.viewDouble(scratch), n, n),
+        keel::MatRef<keel::f64>(coerce::viewDouble(a, scratch), n, n),
         coeff.as_mut_ref(),
         scratch.allocator()));
     return coeff;
@@ -35,10 +36,10 @@ Value toColVec(const Value &v, keel::Allocator *mr)
     const keel::usize n = v.numel();
     if (v.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return fromCol(v.viewComplex(scratch), mr);
+        return fromCol(coerce::viewComplex(v, scratch), mr);
     }
     Value col = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
-    v.copyAsDouble(col.doubleDataMut());
+    coerce::copyAsDouble(v, col.dataMut<keel::f64>());
     return col;
 }
 
@@ -110,8 +111,8 @@ Value zerosOf(const Value &sys, keel::Allocator *mr, keel::f64 *gainOut = nullpt
         auto [num, den] = ss2tf<2>(av, bv, cv, dv, Value(), mr);
         if (gainOut) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto ns = stem::control::poly_strip_leading(num.viewDouble(scratch));
-            const auto ds = stem::control::poly_strip_leading(den.viewDouble(scratch));
+            const auto ns = stem::control::poly_strip_leading(coerce::viewDouble(num, scratch));
+            const auto ds = stem::control::poly_strip_leading(coerce::viewDouble(den, scratch));
             *gainOut = (ns.empty() || ds.empty() || ds[0] == 0.0) ? 0.0 : (ns[0] / ds[0]);
         }
         return detail::polyRoots(num, mr);
@@ -220,7 +221,7 @@ Value isstable(const Value &sys, const Value &arg2, const Value &arg3,
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::f64 ts = detail::ltiSampleTime(sys);
     const bool discrete = (ts > 0.0 || ts == -1.0);
-    return Value::logicalScalar(stem::control::are_poles_stable(p.viewComplex(scratch), discrete), mr);
+    return Value::logicalScalar(stem::control::are_poles_stable(coerce::viewComplex(p, scratch), discrete), mr);
 }
 
 Value order(const Value &sys, keel::Allocator *mr)
@@ -273,15 +274,15 @@ void damp(const Value &sys, const Value &opt,
     validatePoleLike(sys);
     Value p = polesOf(sys, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto pv = p.viewComplex(scratch);
+    const auto pv = coerce::viewComplex(p, scratch);
     const keel::f64 ts = detail::ltiSampleTime(sys);
     const keel::usize n = pv.size();
 
     Value wn = Value::matrix(n, 1u, ValueType::DOUBLE, mr);
     Value zeta = Value::matrix(n, 1u, ValueType::DOUBLE, mr);
     keel::discard(stem::control::damp(pv, ts,
-                              keel::MutArrayRef<keel::f64>(wn.doubleDataMut(), n),
-                              keel::MutArrayRef<keel::f64>(zeta.doubleDataMut(), n)));
+                              keel::MutArrayRef<keel::f64>(wn.dataMut<keel::f64>(), n),
+                              keel::MutArrayRef<keel::f64>(zeta.dataMut<keel::f64>(), n)));
     if (outs.size() >= 1u) outs[0] = keel::move(wn);
     if (outs.size() >= 2u) outs[1] = keel::move(zeta);
     if (outs.size() >= 3u) outs[2] = keel::move(p);

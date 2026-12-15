@@ -9,6 +9,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::control::detail {
 
@@ -137,8 +138,8 @@ keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
 tfChannelNumDenPositive(const Value &tfStruct, const Value &numElem,
                         const Value &denElem, keel::Allocator *mr)
 {
-    keel::Array<keel::f64> numArr = numElem.toDoubleArray(mr);
-    keel::Array<keel::f64> denArr = denElem.toDoubleArray(mr);
+    keel::Array<keel::f64> numArr = numkit::coerce::toDoubleArray(numElem, mr);
+    keel::Array<keel::f64> denArr = numkit::coerce::toDoubleArray(denElem, mr);
     if (!isDelayVarTf(tfStruct) || numArr.size() == denArr.size())
         return {keel::move(numArr), keel::move(denArr)};
 
@@ -196,9 +197,9 @@ SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
     SisoSsData out;
     out.n = av.dims().rows();
     out.ts = ltiSampleTime(sys);
-    out.a = av.toDoubleArray(mr);
-    out.b = bv.toDoubleArray(mr);
-    out.c = cv.toDoubleArray(mr);
+    out.a = numkit::coerce::toDoubleArray(av, mr);
+    out.b = numkit::coerce::toDoubleArray(bv, mr);
+    out.c = numkit::coerce::toDoubleArray(cv, mr);
     out.d = (dv.numel() == 0u) ? 0.0 : dv.toScalar();
     return out;
 }
@@ -216,7 +217,7 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
             out.a = keel::Array<keel::f64>(mr);
             out.b = keel::Array<keel::f64>(mr);
             out.c = keel::Array<keel::f64>(mr);
-            out.d = sys.toDoubleArray(mr);
+            out.d = numkit::coerce::toDoubleArray(sys, mr);
             return out;
         }
         throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
@@ -232,10 +233,10 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
         out.ny = dims.ny;
         out.nu = dims.nu;
         out.ts = ltiSampleTime(sys);
-        out.a = numkit::structs::field(sd, "A").toDoubleArray(mr);
-        out.b = numkit::structs::field(sd, "B").toDoubleArray(mr);
-        out.c = numkit::structs::field(sd, "C").toDoubleArray(mr);
-        out.d = numkit::structs::field(sd, "D").toDoubleArray(mr);
+        out.a = numkit::coerce::toDoubleArray(numkit::structs::field(sd, "A"), mr);
+        out.b = numkit::coerce::toDoubleArray(numkit::structs::field(sd, "B"), mr);
+        out.c = numkit::coerce::toDoubleArray(numkit::structs::field(sd, "C"), mr);
+        out.d = numkit::coerce::toDoubleArray(numkit::structs::field(sd, "D"), mr);
         return out;
     }
 
@@ -284,7 +285,7 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
             return out;
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::Array<keel::f64> kArr = k.toDoubleArray(scratch.allocator());
+        const keel::Array<keel::f64> kArr = numkit::coerce::toDoubleArray(k, scratch.allocator());
         keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
         numkit::cells::forEach(z, [&](keel::usize idx, const Value &zc) {
             auto [nv, dv] = zp2tf<2>(zc, numkit::cells::at(p, idx),
@@ -313,12 +314,12 @@ extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
         if (k == "zpk") {
             auto [num, den] = zp2tf<2>(unwrapCell1x1(numkit::structs::field(d, "z")),
                                         unwrapCell1x1(numkit::structs::field(d, "p")), numkit::structs::field(d, "k"), mr);
-            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
+            return {numkit::coerce::toDoubleArray(num, mr), numkit::coerce::toDoubleArray(den, mr)};
         }
         if (k == "ss") {
             auto [num, den] = ss2tf<2>(numkit::structs::field(d, "A"), numkit::structs::field(d, "B"),
                                        numkit::structs::field(d, "C"), numkit::structs::field(d, "D"), Value(), mr);
-            return {num.toDoubleArray(mr), den.toDoubleArray(mr)};
+            return {numkit::coerce::toDoubleArray(num, mr), numkit::coerce::toDoubleArray(den, mr)};
         }
     }
     throw Error(keel::format("{}: expected an LTI model (tf/zpk/ss)", fn),
@@ -330,12 +331,12 @@ Value collapseRealIfZeroImag(const Value &v, keel::Allocator *mr)
     if (!v.isComplex())
         return v;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto cv = v.viewComplex(scratch);
+    const auto cv = numkit::coerce::viewComplex(v, scratch);
     if (stem::poly::has_significant_imag(cv, 1e-13))
         return v;
     Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
     if (v.numel() > 0u)
-        keel::vmath::real(cv.data(), out.doubleDataMut(), v.numel());
+        keel::vmath::real(cv.data(), out.dataMut<keel::f64>(), v.numel());
     return out;
 }
 
@@ -346,14 +347,14 @@ Value polyRoots(const Value &p, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const bool isCplx = p.isComplex();
     auto rsRes = isCplx
-        ? stem::poly::roots(p.viewComplex(scratch), scratch.allocator())
-        : stem::poly::roots(p.viewDouble(scratch), scratch.allocator());
+        ? stem::poly::roots(numkit::coerce::viewComplex(p, scratch), scratch.allocator())
+        : stem::poly::roots(numkit::coerce::viewDouble(p, scratch), scratch.allocator());
     if (!rsRes.is_ok())
         throw Error("roots: input must not contain NaN or Inf", 0, 0, "roots", "", "numkit:roots:nonFinite");
     const keel::usize k = rsRes->size();
     if (!isCplx && !stem::poly::has_significant_imag(rsRes->as_ref())) {
         Value out = Value::matrixUninit(k, 1u, ValueType::DOUBLE, mr);
-        if (k > 0u) keel::vmath::real(rsRes->data(), out.doubleDataMut(), k);
+        if (k > 0u) keel::vmath::real(rsRes->data(), out.dataMut<keel::f64>(), k);
         return out;
     }
     return fromCol(rsRes->as_ref(), mr);
@@ -364,7 +365,7 @@ Value polyFromRoots(const Value &r, keel::Allocator *mr)
     if (r.isEmpty())
         return Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
+    return fromRow(stem::poly::from_roots(numkit::coerce::viewComplex(r, scratch), scratch.allocator()).as_ref(), mr);
 }
 
 } // namespace numkit::control::detail
