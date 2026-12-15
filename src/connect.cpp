@@ -5,6 +5,8 @@
 #include <keel/arena.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -75,7 +77,7 @@ keel::Array<keel::usize> parseChannelIds(const Value &idxVal, keel::usize maxDim
 {
     if (idxVal.isUnset() || idxVal.isEmpty())
         return keel::Array<keel::usize>(mr);
-    auto vec = Value::resolveIndices(idxVal, maxDim);
+    auto vec = resolveIndices(idxVal, maxDim);
     keel::Array<keel::usize> out(vec.size(), 0u, mr);
     if (!vec.empty())
         keel::copy_n(vec.data(), vec.size(), out.data());
@@ -105,7 +107,7 @@ Value series(const Value &sys1, const Value &sys2,
         const auto r = stem::control::tf_series(n1.as_ref(), d1.as_ref(),
                                                 n2.as_ref(), d2.as_ref(),
                                                 scratch.allocator());
-        return tf(Value::fromRow(r->num.as_ref(), mr), Value::fromRow(r->den.as_ref(), mr),
+        return tf(fromRow(r->num.as_ref(), mr), fromRow(r->den.as_ref(), mr),
                   Value::scalar(outTs, mr), {}, mr);
     }
 
@@ -148,7 +150,7 @@ Value parallel(const Value &sys1, const Value &sys2,
         const auto r = stem::control::tf_parallel(n1.as_ref(), d1.as_ref(),
                                                   n2.as_ref(), d2.as_ref(),
                                                   scratch.allocator());
-        return tf(Value::fromRow(r->num.as_ref(), mr), Value::fromRow(r->den.as_ref(), mr),
+        return tf(fromRow(r->num.as_ref(), mr), fromRow(r->den.as_ref(), mr),
                   Value::scalar(outTs, mr), {}, mr);
     }
 
@@ -204,7 +206,7 @@ Value feedback(const Value &g, const Value &h, const Value &signVal,
             throw Error("feedback: algebraic loop makes I - sign*G*H singular",
                         0, 0, "feedback", "", "numkit:feedback:algebraicLoop");
         }
-        return tf(Value::fromRow(r->num.as_ref(), mr), Value::fromRow(r->den.as_ref(), mr),
+        return tf(fromRow(r->num.as_ref(), mr), fromRow(r->den.as_ref(), mr),
                   Value::scalar(outTs, mr), {}, mr);
     }
 

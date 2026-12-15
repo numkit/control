@@ -7,6 +7,9 @@
 #include <keel/math.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -55,12 +58,12 @@ void parseStepinfoNvPair(const Value &kVal, const Value &vVal, stem::control::St
 void populateAllMarginStruct(Value &s, keel::usize idx, const stem::control::AllMarginResult &res,
                              keel::Allocator *mr)
 {
-    s.setField(idx, "GainMargin",  Value::fromRow(res.gain_margin.as_ref(), mr));
-    s.setField(idx, "GMFrequency", Value::fromRow(res.gm_frequency.as_ref(), mr));
-    s.setField(idx, "PhaseMargin", Value::fromRow(res.phase_margin.as_ref(), mr));
-    s.setField(idx, "PMFrequency", Value::fromRow(res.pm_frequency.as_ref(), mr));
-    s.setField(idx, "DelayMargin", Value::fromRow(res.delay_margin.as_ref(), mr));
-    s.setField(idx, "DMFrequency", Value::fromRow(res.dm_frequency.as_ref(), mr));
+    s.setField(idx, "GainMargin",  fromRow(res.gain_margin.as_ref(), mr));
+    s.setField(idx, "GMFrequency", fromRow(res.gm_frequency.as_ref(), mr));
+    s.setField(idx, "PhaseMargin", fromRow(res.phase_margin.as_ref(), mr));
+    s.setField(idx, "PMFrequency", fromRow(res.pm_frequency.as_ref(), mr));
+    s.setField(idx, "DelayMargin", fromRow(res.delay_margin.as_ref(), mr));
+    s.setField(idx, "DMFrequency", fromRow(res.dm_frequency.as_ref(), mr));
     s.setField(idx, "Stable",      Value::logicalScalar(res.stable, mr));
 }
 
@@ -90,7 +93,7 @@ bool isHinfScalarInput(const Value &sys)
     if (numericScalar) return true;
     if (!detail::isLtiModel(sys))
         throw Error(keel::format("hinfnorm: input 1 (sys) must be an LTI model (tf/zpk/ss) or a static-gain scalar (got a {} {} array).",
-                                 sys.shapeString(), mtypeName(t)),
+                                 sys.dims().toString(), mtypeName(t)),
                     0, 0, "hinfnorm", "", "numkit:hinfnorm:inputType");
     return false;
 }
@@ -169,12 +172,12 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
         const stem::control::AllMarginResult res =
             resOpt.is_ok() ? keel::move(*resOpt) : stem::control::AllMarginResult(scratch.allocator());
         Value s = Value::structure(mr);
-        s.field("GainMargin")  = Value::fromRow(res.gain_margin.as_ref(), mr);
-        s.field("GMFrequency") = Value::fromRow(res.gm_frequency.as_ref(), mr);
-        s.field("PhaseMargin") = Value::fromRow(res.phase_margin.as_ref(), mr);
-        s.field("PMFrequency") = Value::fromRow(res.pm_frequency.as_ref(), mr);
-        s.field("DelayMargin") = Value::fromRow(res.delay_margin.as_ref(), mr);
-        s.field("DMFrequency") = Value::fromRow(res.dm_frequency.as_ref(), mr);
+        s.field("GainMargin")  = fromRow(res.gain_margin.as_ref(), mr);
+        s.field("GMFrequency") = fromRow(res.gm_frequency.as_ref(), mr);
+        s.field("PhaseMargin") = fromRow(res.phase_margin.as_ref(), mr);
+        s.field("PMFrequency") = fromRow(res.pm_frequency.as_ref(), mr);
+        s.field("DelayMargin") = fromRow(res.delay_margin.as_ref(), mr);
+        s.field("DMFrequency") = fromRow(res.dm_frequency.as_ref(), mr);
         s.field("Stable")      = Value::logicalScalar(res.stable, mr);
         return s;
     }
@@ -186,10 +189,10 @@ Value allmargin(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *m
     const Value dv = Value::fromMdRef(keel::MatRef<keel::f64>(m.d.as_ref(), m.ny, m.nu), scratch.allocator());
 
     Value arr = Value::structArray(io.ny, 1u, mr);
-    keel::discard(Value::cellFromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
-        const Value crow = (m.n > 0u) ? cv.indexRows(&ch, 1u, scratch.allocator())
+    keel::discard(cellFromGrid(io.ny, 1u, scratch.allocator(), [&](keel::usize ch, keel::usize) {
+        const Value crow = (m.n > 0u) ? indexRows(cv, &ch, 1u, scratch.allocator())
                                       : Value::matrix(1u, 0u, ValueType::DOUBLE, scratch.allocator());
-        const Value drow = dv.indexRows(&ch, 1u, scratch.allocator());
+        const Value drow = indexRows(dv, &ch, 1u, scratch.allocator());
         auto [numV, denV] = ss2tf<2>(av, bv, crow, drow,
                                      Value::scalar(keel::as<keel::f64>(ch + 1u), scratch.allocator()),
                                      scratch.allocator());

@@ -5,6 +5,8 @@
 #include <keel/algo.h>
 #include <keel/math.h>
 #include <stem/control.h>
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control::detail {
 
@@ -169,8 +171,8 @@ SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
         auto [na, da] = tfChannelNumDenPositive(d, numRaw, denRaw, scratch.allocator());
         validateNonZeroDen(da.as_ref(), fn);
         auto [aOut, bOut, cOut, dOut] = tf2ss<4>(
-            Value::fromRow(na.as_ref(), scratch.allocator()),
-            Value::fromRow(da.as_ref(), scratch.allocator()), mr);
+            fromRow(na.as_ref(), scratch.allocator()),
+            fromRow(da.as_ref(), scratch.allocator()), mr);
         av = keel::move(aOut);
         bv = keel::move(bOut);
         cv = keel::move(cOut);
@@ -254,7 +256,7 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
-        num.forEachCell([&](keel::usize idx, const Value &nc) {
+        forEachCell(num, [&](keel::usize idx, const Value &nc) {
             blocks[idx] = sisoTfToSs(sd, nc, den.cellAt(idx), fn, scratch.allocator());
         });
         return packMimoSsFromBlocks(dims.ny, dims.nu, blocks.as_ref(),
@@ -282,7 +284,7 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const keel::Array<keel::f64> kArr = k.toDoubleArray(scratch.allocator());
         keel::Array<stem::control::StateSpace> blocks(dims.ny * dims.nu, scratch.allocator());
-        z.forEachCell([&](keel::usize idx, const Value &zc) {
+        forEachCell(z, [&](keel::usize idx, const Value &zc) {
             auto [nv, dv] = zp2tf<2>(zc, p.cellAt(idx),
                                       Value::scalar(kArr[idx], scratch.allocator()),
                                       scratch.allocator());
@@ -352,7 +354,7 @@ Value polyRoots(const Value &p, keel::Allocator *mr)
         if (k > 0u) keel::vmath::real(rsRes->data(), out.doubleDataMut(), k);
         return out;
     }
-    return Value::fromCol(rsRes->as_ref(), mr);
+    return fromCol(rsRes->as_ref(), mr);
 }
 
 Value polyFromRoots(const Value &r, keel::Allocator *mr)
@@ -360,7 +362,7 @@ Value polyFromRoots(const Value &r, keel::Allocator *mr)
     if (r.isEmpty())
         return Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
+    return fromRow(stem::poly::from_roots(r.viewComplex(scratch), scratch.allocator()).as_ref(), mr);
 }
 
 } // namespace numkit::control::detail

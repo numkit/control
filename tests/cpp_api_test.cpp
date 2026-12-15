@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numkit/value/value_factory.hpp>
 
 namespace {
 
@@ -232,32 +233,32 @@ TEST(ControlCppApiTest, ResponsesFrequencyAnalysisDiscretizeAndStateSpace)
     EXPECT_NEAR(kAck.doubleData()[0], 18.0, 1e-9);
     EXPECT_NEAR(kPlc.doubleData()[1], 6.0, 1e-9);
 
-    const Value Xly = ctrl::lyap(A, Value::eye(2u));
+    const Value Xly = ctrl::lyap(A, numkit::createEye(2u));
     EXPECT_EQ(Xly.dims().rows(), 2u);
-    const Value Xdl = ctrl::dlyap(makeMat2x2(0.5, 0.0, 0.0, 0.25), Value::eye(2u));
+    const Value Xdl = ctrl::dlyap(makeMat2x2(0.5, 0.0, 0.0, 0.25), numkit::createEye(2u));
     EXPECT_NEAR(Xdl.doubleData()[0], 4.0 / 3.0, 1e-9);
 
-    auto [Xc, Lc, GcRic] = ctrl::care<3>(A, B, Value::eye(2u), Value::scalar(1.0));
+    auto [Xc, Lc, GcRic] = ctrl::care<3>(A, B, numkit::createEye(2u), Value::scalar(1.0));
     EXPECT_EQ(Xc.dims().rows(), 2u);
     EXPECT_EQ(Lc.numel(), 2u);
     EXPECT_EQ(GcRic.dims().cols(), 2u);
 
     auto [Xd, Ld, GdRic] = ctrl::dare<3>(makeMat2x2(1.0, 0.1, 0.0, 1.0),
                                           makeCol({0.0, 0.1}),
-                                          Value::eye(2u),
+                                          numkit::createEye(2u),
                                           Value::scalar(1.0));
     EXPECT_EQ(Xd.dims().rows(), 2u);
     EXPECT_EQ(Ld.numel(), 2u);
     EXPECT_EQ(GdRic.dims().cols(), 2u);
 
-    auto [Klqr, Slqr, Plqr] = ctrl::lqr<3>(A, B, Value::eye(2u), Value::scalar(1.0));
+    auto [Klqr, Slqr, Plqr] = ctrl::lqr<3>(A, B, numkit::createEye(2u), Value::scalar(1.0));
     EXPECT_NEAR(Klqr.doubleData()[0], GcRic.doubleData()[0], 1e-12);
     EXPECT_NEAR(Slqr.doubleData()[0], Xc.doubleData()[0], 1e-12);
     EXPECT_EQ(Plqr.numel(), 2u);
 
     auto [Kdl, Sdl, Pdl] = ctrl::dlqr<3>(makeMat2x2(1.0, 0.1, 0.0, 1.0),
                                          makeCol({0.0, 0.1}),
-                                         Value::eye(2u),
+                                         numkit::createEye(2u),
                                          Value::scalar(1.0));
     EXPECT_NEAR(Kdl.doubleData()[0], GdRic.doubleData()[0], 1e-12);
     EXPECT_EQ(Sdl.dims().rows(), 2u);

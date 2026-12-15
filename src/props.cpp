@@ -7,6 +7,8 @@
 #include <stem/control.h>
 
 #include <numkit/sys/plugin.hpp>
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -31,7 +33,7 @@ Value toColVec(const Value &v, keel::Allocator *mr)
     const keel::usize n = v.numel();
     if (v.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return Value::fromCol(v.viewComplex(scratch), mr);
+        return fromCol(v.viewComplex(scratch), mr);
     }
     Value col = Value::forDimsUninit(Dims(n, 1u), ValueType::DOUBLE, mr);
     v.copyAsDouble(col.doubleDataMut());
@@ -50,7 +52,7 @@ Value polesOf(const Value &sys, keel::Allocator *mr)
             keel::discard(stem::control::char_poly(
                 keel::MatRef<keel::f64>(m.a.as_ref(), m.n, m.n),
                 coeff.as_mut_ref(), scratch.allocator()));
-            return detail::polyRoots(Value::fromRow(coeff.as_ref(), scratch.allocator()), mr);
+            return detail::polyRoots(fromRow(coeff.as_ref(), scratch.allocator()), mr);
         }
         const Value &d = detail::ltiStruct(sys);
         if (detail::isLtiKind(sys, "tf")) {
@@ -58,19 +60,19 @@ Value polesOf(const Value &sys, keel::Allocator *mr)
             auto [na, da] = detail::tfChannelNumDenPositive(
                 d, d.field("num"), d.field("den"), scratch.allocator());
             keel::unused(na);
-            return detail::polyRoots(Value::fromRow(da.as_ref(), scratch.allocator()), mr);
+            return detail::polyRoots(fromRow(da.as_ref(), scratch.allocator()), mr);
         }
         if (detail::isLtiKind(sys, "zpk"))
             return toColVec(d.field("p"), mr);
         if (detail::isLtiKind(sys, "ss")) {
             const auto cp = charPoly(d.field("A"), mr);
-            return detail::polyRoots(Value::fromRow(cp.as_ref(), mr), mr);
+            return detail::polyRoots(fromRow(cp.as_ref(), mr), mr);
         }
     }
     if ((sys.isNumeric() || sys.isComplex()) && !sys.isObject()
         && sys.dims().rows() == sys.dims().cols()) {
         const auto cp = charPoly(sys, mr);
-        return detail::polyRoots(Value::fromRow(cp.as_ref(), mr), mr);
+        return detail::polyRoots(fromRow(cp.as_ref(), mr), mr);
     }
     throw Error("expected an LTI model (tf/zpk/ss)", 0, 0, "lti", "", "numkit:lti:kind");
 }
@@ -81,7 +83,7 @@ Value zerosOf(const Value &sys, keel::Allocator *mr, keel::f64 *gainOut = nullpt
     if (detail::isLtiKind(sys, "tf")) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto [na, da] = detail::tfChannelNumDenPositive(d, d.field("num"), d.field("den"), scratch.allocator());
-        const Value nv = Value::fromRow(na.as_ref(), scratch.allocator());
+        const Value nv = fromRow(na.as_ref(), scratch.allocator());
         if (gainOut) {
             const auto ns = stem::control::poly_strip_leading(na.as_ref());
             const auto ds = stem::control::poly_strip_leading(da.as_ref());
@@ -171,7 +173,7 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         if (delayVar) return Value::logicalScalar(true, mr);
         if (num.isCell() && den.isCell()) {
             bool ok = true;
-            num.forEachCell([&](keel::usize idx, const Value &nc) {
+            forEachCell(num, [&](keel::usize idx, const Value &nc) {
                 if (nc.numel() > den.cellAt(idx).numel()) ok = false;
             });
             return Value::logicalScalar(ok, mr);
@@ -183,7 +185,7 @@ Value isproper(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr
         const Value &p = d.field("p");
         if (z.isCell() && p.isCell()) {
             bool ok = true;
-            z.forEachCell([&](keel::usize idx, const Value &zc) {
+            forEachCell(z, [&](keel::usize idx, const Value &zc) {
                 if (zc.numel() > p.cellAt(idx).numel()) ok = false;
             });
             return Value::logicalScalar(ok, mr);
@@ -332,7 +334,7 @@ Value tzero(const Value &sys, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     }
     if (zRes->empty())
         return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
-    return detail::collapseRealIfZeroImag(Value::fromCol(zRes->as_ref(), mr), mr);
+    return detail::collapseRealIfZeroImag(fromCol(zRes->as_ref(), mr), mr);
 }
 
 } // namespace numkit::control

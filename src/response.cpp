@@ -7,6 +7,8 @@
 #include <keel/complex.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -75,8 +77,8 @@ void emitResponseOutputs(keel::ArrayRef<keel::f64> y,
                          keel::MutArrayRef<Value> outs,
                          keel::Allocator *mr)
 {
-    if (outs.size() >= 1u) outs[0] = Value::fromCol(y, mr);
-    if (outs.size() >= 2u) outs[1] = Value::fromCol(t, mr);
+    if (outs.size() >= 1u) outs[0] = fromCol(y, mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(t, mr);
     if (outs.size() >= 3u) outs[2] = keel::move(xOut);
 }
 
@@ -86,7 +88,7 @@ void verifyLsimInputs(const Value &u, const Value &t, const Value &x0)
     const ValueType tt = t.type();
     if (tt != ValueType::DOUBLE && tt != ValueType::SINGLE) {
         throw Error(keel::format("lsim: input 3 (t) must be a real double or single time vector (got a {} {} array).",
-                                 t.shapeString(), mtypeName(tt)),
+                                 t.dims().toString(), mtypeName(tt)),
                     0, 0, "lsim", "", "numkit:lsim:t");
     }
     argcheck::require(x0, "lsim", "x0", 4, argcheck::kNumericLogical);
@@ -108,8 +110,7 @@ Value buildLsimTimeGrid(const Value &sys, const Value &u, const Value &t, keel::
     const keel::usize nSteps = u.numel();
     if (nSteps == 0u)
         return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
-    return Value::colonRange(0.0, dt, keel::as<keel::f64>(nSteps - 1u) * dt, mr)
-        .reshape(nSteps, 1u, mr);
+    return reshape2D(colonRange(0.0, dt, keel::as<keel::f64>(nSteps - 1u) * dt, mr), nSteps, 1u, mr);
 }
 
 Value runLsimMimoReal(const Value &sd, keel::ArrayRef<keel::f64> tVec,
@@ -280,7 +281,7 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
         return yOut;
     }
     const auto y = runSisoSim(s, t.as_ref(), u.as_ref(), x0.as_ref(), xOut, mr);
-    return Value::fromCol(y.as_ref(), mr);
+    return fromCol(y.as_ref(), mr);
 }
 
 void runMimoStepOrImpulse(const Value &model, const Value &tIn, bool isImpulse,
@@ -313,7 +314,7 @@ void runMimoStepOrImpulse(const Value &model, const Value &tIn, bool isImpulse,
             m.ts, t.as_ref(), isImpulse, yVol, xVol, scratch.allocator()));
     }
     if (outs.size() >= 1u) outs[0] = keel::move(yOut);
-    if (outs.size() >= 2u) outs[1] = Value::fromCol(t.as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(t.as_ref(), mr);
     if (outs.size() >= 3u) outs[2] = keel::move(xOut);
 }
 
@@ -410,7 +411,7 @@ void initial(const Value &sys, const Value &x0Arg, const Value &tArg,
         (m.ny > 0u && nSteps > 0u) ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(yOut.doubleDataMut(), nSteps * m.ny), nSteps, m.ny) : keel::MutMatRef<keel::f64>{},
         xRef, false, scratch.allocator()));
     if (outs.size() >= 1u) outs[0] = keel::move(yOut);
-    if (outs.size() >= 2u) outs[1] = Value::fromCol(t.as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(t.as_ref(), mr);
     if (outs.size() >= 3u) outs[2] = keel::move(xOut);
 }
 
@@ -452,7 +453,7 @@ void lsim(const Value &sys, const Value &u, const Value &t, const Value &x0,
     Value y = runLsimCore(sys, u, tGrid, x0Val, useFoh,
                           outs.size() >= 3u ? &xOut : nullptr, mr);
     if (outs.size() >= 1u) outs[0] = keel::move(y);
-    if (outs.size() >= 2u) outs[1] = Value::fromCol(tGrid.toDoubleArray(mr).as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(tGrid.toDoubleArray(mr).as_ref(), mr);
     if (outs.size() >= 3u) outs[2] = keel::move(xOut);
 }
 

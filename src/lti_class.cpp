@@ -9,6 +9,8 @@
 
 #include <numkit/sys/bind.hpp>
 #include <numkit/sys/plugin.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control::detail {
 
@@ -220,9 +222,9 @@ Value indexSs2D(const Value &srcData,
     Value out = Value::structure(mr);
     out.field("kind") = Value::fromString("ss", mr);
     out.field("A") = av;
-    out.field("B") = bv.indexCols(colIds, colCount, mr);
-    out.field("C") = cv.indexRows(rowIds, rowCount, mr);
-    out.field("D") = dv.indexGet2D(rowIds, rowCount, colIds, colCount, mr);
+    out.field("B") = indexCols(bv, colIds, colCount, mr);
+    out.field("C") = indexRows(cv, rowIds, rowCount, mr);
+    out.field("D") = indexGet2D(dv, rowIds, rowCount, colIds, colCount, mr);
     if (srcData.hasField("Ts"))
         out.field("Ts") = srcData.field("Ts");
     return wrapLtiObject("ss", keel::move(out), mr);
@@ -310,7 +312,7 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
         }
         const keel::usize ioDims[2] = {ny, nu};
         if (nargout > 1u) {
-            Value::fillDimsOutputs(keel::ArrayRef<keel::usize>(ioDims, 2u), nargout, outs, mr);
+            fillDimsOutputs(keel::ArrayRef<keel::usize>(ioDims, 2u), nargout, outs, mr);
             return;
         }
         Value out = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
@@ -392,14 +394,14 @@ BuiltinClass makeTfBuiltinClass()
         const Value &den = d->field("den");
         if (!num.isCell() || !den.isCell()) {
             if (idxArgs.size() == 1u) {
-                auto ids = Value::resolveIndices(idxArgs[0], 1u);
+                auto ids = resolveIndices(idxArgs[0], 1u);
                 if (ids.size() == 1u && ids[0] == 0u) {
                     outs[0] = self;
                     return;
                 }
             } else if (idxArgs.size() == 2u) {
-                auto rids = Value::resolveIndices(idxArgs[0], 1u);
-                auto cids = Value::resolveIndices(idxArgs[1], 1u);
+                auto rids = resolveIndices(idxArgs[0], 1u);
+                auto cids = resolveIndices(idxArgs[1], 1u);
                 if (rids.size() == 1u && cids.size() == 1u && rids[0] == 0u && cids[0] == 0u) {
                     outs[0] = self;
                     return;
@@ -408,17 +410,17 @@ BuiltinClass makeTfBuiltinClass()
             throw numkit::Error("Index exceeds array dimensions");
         }
         if (idxArgs.size() == 1u) {
-            auto ids = Value::resolveIndices(idxArgs[0], num.numel());
-            Value subNum = num.indexGet(ids.data(), ids.size(), mr);
-            Value subDen = den.indexGet(ids.data(), ids.size(), mr);
+            auto ids = resolveIndices(idxArgs[0], num.numel());
+            Value subNum = indexGet(num, ids.data(), ids.size(), mr);
+            Value subDen = indexGet(den, ids.data(), ids.size(), mr);
             outs[0] = wrapIndexedTf(*d, keel::move(subNum), keel::move(subDen), mr);
             return;
         }
         if (idxArgs.size() == 2u) {
-            auto rids = Value::resolveIndices(idxArgs[0], num.dims().rows());
-            auto cids = Value::resolveIndices(idxArgs[1], num.dims().cols());
-            Value subNum = num.indexGet2D(rids.data(), rids.size(), cids.data(), cids.size(), mr);
-            Value subDen = den.indexGet2D(rids.data(), rids.size(), cids.data(), cids.size(), mr);
+            auto rids = resolveIndices(idxArgs[0], num.dims().rows());
+            auto cids = resolveIndices(idxArgs[1], num.dims().cols());
+            Value subNum = indexGet2D(num, rids.data(), rids.size(), cids.data(), cids.size(), mr);
+            Value subDen = indexGet2D(den, rids.data(), rids.size(), cids.data(), cids.size(), mr);
             outs[0] = wrapIndexedTf(*d, keel::move(subNum), keel::move(subDen), mr);
             return;
         }
@@ -441,18 +443,18 @@ BuiltinClass makeSsBuiltinClass()
         const keel::usize nu = dv.dims().cols();
         if (idxArgs.size() == 1u) {
             if (ny == 1u) {
-                auto cols = Value::resolveIndices(idxArgs[0], nu);
+                auto cols = resolveIndices(idxArgs[0], nu);
                 const keel::usize r0 = 0u;
                 outs[0] = indexSs2D(*d, &r0, 1u, cols.data(), cols.size(), mr);
                 return;
             }
             if (nu == 1u) {
-                auto rows = Value::resolveIndices(idxArgs[0], ny);
+                auto rows = resolveIndices(idxArgs[0], ny);
                 const keel::usize c0 = 0u;
                 outs[0] = indexSs2D(*d, rows.data(), rows.size(), &c0, 1u, mr);
                 return;
             }
-            auto lin = Value::resolveIndices(idxArgs[0], ny * nu);
+            auto lin = resolveIndices(idxArgs[0], ny * nu);
             if (lin.size() == 1u) {
                 const keel::usize r = lin[0] % ny;
                 const keel::usize c = lin[0] / ny;
@@ -462,8 +464,8 @@ BuiltinClass makeSsBuiltinClass()
             throw numkit::Error("ss: multi-element linear indexing on MIMO ss requires 2D subscripts");
         }
         if (idxArgs.size() == 2u) {
-            auto rids = Value::resolveIndices(idxArgs[0], ny);
-            auto cids = Value::resolveIndices(idxArgs[1], nu);
+            auto rids = resolveIndices(idxArgs[0], ny);
+            auto cids = resolveIndices(idxArgs[1], nu);
             outs[0] = indexSs2D(*d, rids.data(), rids.size(), cids.data(), cids.size(), mr);
             return;
         }

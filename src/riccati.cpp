@@ -8,6 +8,7 @@
 #include <keel/vmath.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -21,7 +22,7 @@ Value polesToValue(keel::ArrayRef<keel::c64> l, keel::Allocator *mr)
         if (n > 0u) keel::vmath::real(l.data(), out.doubleDataMut(), n);
         return out;
     }
-    return Value::fromCol(l, mr);
+    return fromCol(l, mr);
 }
 
 void verifyRiccatiShapes(const Value &a, const Value &b, const Value &q,
@@ -44,7 +45,7 @@ void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value
                   keel::ArrayRef<Value> opts, bool discrete, const char *fn,
                   keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const Value r = rv.isUnset() ? Value::eye(bv.dims().cols(), ValueType::DOUBLE, mr) : rv;
+    const Value r = rv.isUnset() ? createEye(bv.dims().cols(), ValueType::DOUBLE, mr) : rv;
     keel::usize n = 0u, m = 0u;
     verifyRiccatiShapes(av, bv, qv, r, fn, n, m);
 

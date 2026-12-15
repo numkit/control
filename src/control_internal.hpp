@@ -21,6 +21,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit {
 struct BuiltinClass;
@@ -123,7 +124,7 @@ inline Value taggedLtiStruct(const char *kind, keel::f64 ts, keel::Allocator *mr
 inline Value defaultDemoSys(keel::Allocator *mr)
 {
     static constexpr keel::f64 kDen[3] = {1.0, 1.0, 1.0};
-    return tf(Value::scalar(1.0, mr), Value::fromRow(keel::ArrayRef<keel::f64>(kDen, 3u), mr),
+    return tf(Value::scalar(1.0, mr), fromRow(keel::ArrayRef<keel::f64>(kDen, 3u), mr),
               Value::scalar(0.0, mr), {}, mr);
 }
 
@@ -141,7 +142,7 @@ inline void requireNonIntegerMatrix(const Value &v, keel::StringRef fn,
     throw Error(keel::format("{}: input {} ({}) must not be an "
                              "integer matrix — integer matrix products are "
                              "unsupported; convert with double() (got a {} {} array).",
-                             fn, argNum, argName, v.shapeString(), mtypeName(v.type())),
+                             fn, argNum, argName, v.dims().toString(), mtypeName(v.type())),
                 0, 0, fn, "",
                 keel::format("numkit:{}:integerUnsupported", fn));
 }

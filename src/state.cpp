@@ -8,6 +8,7 @@
 #include <keel/vmath.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -68,7 +69,7 @@ GramMode parseGramType(const Value &type)
 {
     if (!type.isText()) {
         throw Error(keel::format("gram: input 2 (type) must be 'c', 'o', 'cf', or 'of' (got a {} {} array).",
-                                 type.shapeString(), mtypeName(type.type())),
+                                 type.dims().toString(), mtypeName(type.type())),
                     0, 0, "gram", "", "numkit:gram:type");
     }
     keel::String ts = type.toString();
@@ -132,7 +133,7 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(b.as_ref(), n, m),
             keel::MutMatRef<keel::c64>(co.as_mut_ref(), n, n * m), mr));
-        return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::COMPLEX, mr);
+        return fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
@@ -142,7 +143,7 @@ Value ctrbPair(const Value &av, const Value &bv, keel::Allocator *mr)
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(b.as_ref(), n, m),
         keel::MutMatRef<keel::f64>(co.as_mut_ref(), n, n * m), mr));
-    return Value::fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims(n, n * m), co.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
@@ -168,7 +169,7 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
             keel::MatRef<keel::c64>(a.as_ref(), n, n),
             keel::MatRef<keel::c64>(c.as_ref(), p, n),
             keel::MutMatRef<keel::c64>(ob.as_mut_ref(), n * p, n), mr));
-        return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::COMPLEX, mr);
+        return fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::COMPLEX, mr);
     }
 
     const auto a = av.toDoubleArray(mr);
@@ -178,7 +179,7 @@ Value obsvPair(const Value &av, const Value &cv, keel::Allocator *mr)
         keel::MatRef<keel::f64>(a.as_ref(), n, n),
         keel::MatRef<keel::f64>(c.as_ref(), p, n),
         keel::MutMatRef<keel::f64>(ob.as_mut_ref(), n * p, n), mr));
-    return Value::fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims(n * p, n), ob.as_ref(), ValueType::DOUBLE, mr);
 }
 
 void verifyAckerInputs(const Value &av, const Value &bv, const Value &pv)
@@ -255,7 +256,7 @@ Value gram(const Value &sys, const Value &type, keel::Allocator *mr)
                                   keel::MutMatRef<keel::f64>(w.as_mut_ref(), n, n), mr);
     }
     raiseLyapError(discrete, st);
-    return Value::fromBuffer(Dims(n, n), w.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims(n, n), w.as_ref(), ValueType::DOUBLE, mr);
 }
 
 void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
@@ -304,8 +305,8 @@ void covar(const Value &sys, const Value &wv, keel::ArrayRef<Value> opts,
     }
     raiseLyapError(discrete, st);
 
-    if (outs.size() >= 1u) outs[0] = Value::fromBuffer(Dims(p, p), pOut.as_ref(), ValueType::DOUBLE, mr);
-    if (outs.size() >= 2u) outs[1] = Value::fromBuffer(Dims(n, n), qOut.as_ref(), ValueType::DOUBLE, mr);
+    if (outs.size() >= 1u) outs[0] = fromBuffer(Dims(p, p), pOut.as_ref(), ValueType::DOUBLE, mr);
+    if (outs.size() >= 2u) outs[1] = fromBuffer(Dims(n, n), qOut.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *mr)
@@ -316,8 +317,8 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
     const bool wantComplex = (av.isComplex() || bv.isComplex());
 
     const Value pNorm = pv.isComplex()
-        ? Value::fromCol(pv.toComplexArray(mr).as_ref(), mr)
-        : Value::fromCol(pv.toDoubleArray(mr).as_ref(), mr);
+        ? fromCol(pv.toComplexArray(mr).as_ref(), mr)
+        : fromCol(pv.toDoubleArray(mr).as_ref(), mr);
     const Value coeffs = detail::polyFromRoots(pNorm, mr);
     const auto c = coeffs.toDoubleArray(mr);
     if (c.size() != n + 1u)
@@ -350,7 +351,7 @@ Value acker(const Value &av, const Value &bv, const Value &pv, keel::Allocator *
         throw Error("acker: controllability matrix is singular (system is uncontrollable)",
                     0, 0, "acker", "", "numkit:acker:singular");
     }
-    return Value::fromBuffer(Dims(1u, k.size()), k.as_ref(),
+    return fromBuffer(Dims(1u, k.size()), k.as_ref(),
                              wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 }
 

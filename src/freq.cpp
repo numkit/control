@@ -7,6 +7,7 @@
 #include <keel/complex.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -131,7 +132,7 @@ void freqresp(const Value &sys, const Value &wArg, keel::ArrayRef<Value> opts,
     }
 
     if (outs.size() >= 1u) outs[0] = detail::collapseRealIfZeroImag(hOut, mr);
-    if (outs.size() >= 2u) outs[1] = Value::fromCol(wv.as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromCol(wv.as_ref(), mr);
 }
 
 void bode(const Value &sysArg, const Value &wArg, keel::ArrayRef<Value> opts,
@@ -150,9 +151,9 @@ void bode(const Value &sysArg, const Value &wArg, keel::ArrayRef<Value> opts,
         keel::Array<keel::f64> phase(w.size(), 0.0, mr);
         keel::discard(stem::control::bode_tf(num.as_ref(), den.as_ref(), w.as_ref(), detail::ltiSampleTime(sys),
                                              mag.as_mut_ref(), phase.as_mut_ref(), mr));
-        if (outs.size() >= 1u) outs[0] = Value::fromCol(mag.as_ref(), mr);
-        if (outs.size() >= 2u) outs[1] = Value::fromCol(phase.as_ref(), mr);
-        if (outs.size() >= 3u) outs[2] = Value::fromCol(w.as_ref(), mr);
+        if (outs.size() >= 1u) outs[0] = fromCol(mag.as_ref(), mr);
+        if (outs.size() >= 2u) outs[1] = fromCol(phase.as_ref(), mr);
+        if (outs.size() >= 3u) outs[2] = fromCol(w.as_ref(), mr);
         return;
     }
 
@@ -187,9 +188,9 @@ void nyquist(const Value &sysArg, const Value &wArg, keel::ArrayRef<Value> opts,
         keel::Array<keel::f64> im(w.size(), 0.0, mr);
         keel::discard(stem::control::nyquist_tf(num.as_ref(), den.as_ref(), w.as_ref(), detail::ltiSampleTime(sys),
                                                 re.as_mut_ref(), im.as_mut_ref()));
-        if (outs.size() >= 1u) outs[0] = Value::fromCol(re.as_ref(), mr);
-        if (outs.size() >= 2u) outs[1] = Value::fromCol(im.as_ref(), mr);
-        if (outs.size() >= 3u) outs[2] = Value::fromCol(w.as_ref(), mr);
+        if (outs.size() >= 1u) outs[0] = fromCol(re.as_ref(), mr);
+        if (outs.size() >= 2u) outs[1] = fromCol(im.as_ref(), mr);
+        if (outs.size() >= 3u) outs[2] = fromCol(w.as_ref(), mr);
         return;
     }
 
@@ -244,7 +245,7 @@ void rlocus(const Value &sysArg, const Value &kArg, keel::ArrayRef<Value> opts,
     if (outs.size() >= 2u) {
         const bool wantRow = kArg.isUnset() || kArg.numel() == 0u ||
                              kArg.dims().cols() >= kArg.dims().rows();
-        outs[1] = wantRow ? Value::fromRow(ks.as_ref(), mr) : Value::fromCol(ks.as_ref(), mr);
+        outs[1] = wantRow ? fromRow(ks.as_ref(), mr) : fromCol(ks.as_ref(), mr);
     }
 }
 

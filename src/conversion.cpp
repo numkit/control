@@ -6,6 +6,7 @@
 #include <keel/arena.h>
 #include <keel/complex.h>
 #include <stem/control.h>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -64,7 +65,7 @@ cancelTf(const Value &numV, const Value &denV, keel::f64 tol, keel::Allocator *m
     if (!res.is_ok())
         throw Error("minreal: denominator is identically zero",
                     0, 0, "minreal", "", "numkit:minreal:den");
-    return {Value::fromRow(res->num.as_ref(), mr), Value::fromRow(res->den.as_ref(), mr)};
+    return {fromRow(res->num.as_ref(), mr), fromRow(res->den.as_ref(), mr)};
 }
 
 keel::f64 parseMinrealInputs(const Value &sys, const Value &tolVal, keel::ArrayRef<Value> opts)
@@ -78,7 +79,7 @@ keel::f64 parseMinrealInputs(const Value &sys, const Value &tolVal, keel::ArrayR
                 || t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE || isIntegerType(t));
         if (!numericScalar)
             throw Error(keel::format("minreal: input 2 (tol) must be a numeric scalar tolerance (got a {} {} array).",
-                                     tolVal.shapeString(), mtypeName(t)),
+                                     tolVal.dims().toString(), mtypeName(t)),
                         0, 0, "minreal", "", "numkit:minreal:tol");
         tol = tolVal.toComplexScalar().real();
     }
@@ -177,8 +178,8 @@ void ss2tf(const Value &a, const Value &b, const Value &c, const Value &d, const
     if (n == 0u) {
         const keel::f64 num1[1] = {dScalar};
         const keel::f64 den1[1] = {1.0};
-        if (outs.size() >= 1u) outs[0] = Value::fromRow(keel::ArrayRef<keel::f64>(num1, 1u), mr);
-        if (outs.size() >= 2u) outs[1] = Value::fromRow(keel::ArrayRef<keel::f64>(den1, 1u), mr);
+        if (outs.size() >= 1u) outs[0] = fromRow(keel::ArrayRef<keel::f64>(num1, 1u), mr);
+        if (outs.size() >= 2u) outs[1] = fromRow(keel::ArrayRef<keel::f64>(den1, 1u), mr);
         return;
     }
 
@@ -198,8 +199,8 @@ void ss2tf(const Value &a, const Value &b, const Value &c, const Value &d, const
         cv, dScalar, inIdx, sa);
     const stem::control::TransferFunction res =
         resOpt.is_ok() ? keel::move(*resOpt) : stem::control::TransferFunction(sa);
-    if (outs.size() >= 1u) outs[0] = Value::fromRow(res.num.as_ref(), mr);
-    if (outs.size() >= 2u) outs[1] = Value::fromRow(res.den.as_ref(), mr);
+    if (outs.size() >= 1u) outs[0] = fromRow(res.num.as_ref(), mr);
+    if (outs.size() >= 2u) outs[1] = fromRow(res.den.as_ref(), mr);
 }
 
 Value minreal(const Value &sys, const Value &tolVal,

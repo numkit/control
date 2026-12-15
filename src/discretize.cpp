@@ -5,6 +5,7 @@
 #include <keel/algo.h>
 #include <stem/control.h>
 #include <keel/core.h>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -106,7 +107,7 @@ Value c2dMimoSs(const Value &sys, keel::f64 ts, keel::StringRef method, keel::Al
     keel::Array<keel::f64> bd(n * nu, 0.0, mr);
     keel::Array<keel::f64> cd(ny * n, 0.0, mr);
     keel::Array<keel::f64> dd(ny * nu, 0.0, mr);
-    Value gVal = Value::eye(n, n + nu, ValueType::DOUBLE, mr);
+    Value gVal = createEye(n, n + nu, ValueType::DOUBLE, mr);
     keel::MutArrayRef<keel::f64> gRef(gVal.doubleDataMut(), n * (n + nu));
 
     if (method.empty() || method == "zoh") {
@@ -202,7 +203,7 @@ void c2d(const Value &sys, const Value &tsVal, const Value &methodVal,
         const auto mres = stem::control::c2d_matched(num.as_ref(), den.as_ref(), ts, scratch.allocator());
         if (!mres.is_ok())
             throw Error("c2d (matched): failed to match poles/zeros", 0, 0, "c2d", "", "numkit:c2d:matched");
-        Value tfVal = tf(Value::fromRow(mres->num.as_ref(), mr), Value::fromRow(mres->den.as_ref(), mr),
+        Value tfVal = tf(fromRow(mres->num.as_ref(), mr), fromRow(mres->den.as_ref(), mr),
                          Value::scalar(ts, mr), {}, mr);
         res = (origKind == "zpk") ? zpk(tfVal, Value(), Value(), Value(), {}, mr)
             : (origKind == "ss" ? ss(tfVal, Value(), Value(), Value(), Value(), {}, mr) : tfVal);
@@ -292,7 +293,7 @@ Value d2c(const Value &sys, const Value &methodVal, const Value &opt, keel::Allo
         if (!mres.is_ok())
             throw Error("d2c (matched): failed to convert poles/zeros (negative real pole or origin pole)",
                         0, 0, "d2c", "", "numkit:d2c:singular");
-        Value tfVal = tf(Value::fromRow(mres->num.as_ref(), mr), Value::fromRow(mres->den.as_ref(), mr),
+        Value tfVal = tf(fromRow(mres->num.as_ref(), mr), fromRow(mres->den.as_ref(), mr),
                          Value::scalar(0.0, mr), {}, mr);
         if (origKind == "zpk") return zpk(tfVal, Value(), Value(), Value(), {}, mr);
         if (origKind == "ss") return ss(tfVal, Value(), Value(), Value(), Value(), {}, mr);

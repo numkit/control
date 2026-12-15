@@ -5,6 +5,8 @@
 #include <keel/algo.h>
 #include <keel/complex.h>
 #include <keel/core.h>
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::control {
 
@@ -15,7 +17,7 @@ Value rowVec(const Value &v, keel::Allocator *mr)
     const keel::usize n = v.numel();
     if (v.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return Value::fromRow(v.viewComplex(scratch), mr);
+        return fromRow(v.viewComplex(scratch), mr);
     }
     Value r = Value::forDimsUninit(Dims(1u, n), ValueType::DOUBLE, mr);
     v.copyAsDouble(r.doubleDataMut());
@@ -35,7 +37,7 @@ Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::
 Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                  bool broadNum, keel::Allocator *mr)
 {
-    const Value u = v.unwrapSingletonCells();
+    const Value u = unwrapSingletonCells(v);
     const ValueType t = u.type();
     if (u.isCell())
         throw Error(keel::format("{}: input ({}) uses the cell (MIMO) coefficient form — mismatched cell structure.",
@@ -43,7 +45,7 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                     0, 0, fn, "", keel::format("numkit:{}:mimoUnsupported", fn));
     if (u.numel() == 0u)
         throw Error(keel::format("{}: input ({}) must not be empty (got a {} {} array).",
-                                 fn, argName, u.shapeString(), mtypeName(t)),
+                                 fn, argName, u.dims().toString(), mtypeName(t)),
                     0, 0, fn, "", keel::format("numkit:{}:{}", fn, argName));
     Value coerced;
     if (t == ValueType::DOUBLE || t == ValueType::COMPLEX) {
@@ -56,7 +58,7 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
             coerced = numkit::toDoubleMatrixWithStringCodes(u, mr);
         else
             throw Error(keel::format("{}: input ({}) must be a numeric or complex coefficient vector (got a {} {} array).",
-                                     fn, argName, u.shapeString(), mtypeName(t)),
+                                     fn, argName, u.dims().toString(), mtypeName(t)),
                         0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
     }
     if (keel::StringRef(argName) == "den" && !coerced.isComplex()) {
@@ -70,8 +72,8 @@ bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
                      bool broadNum, Value &numOut, Value &denOut,
                      keel::Allocator *mr)
 {
-    const Value uNum = num.unwrapSingletonCells();
-    const Value uDen = den.unwrapSingletonCells();
+    const Value uNum = unwrapSingletonCells(num);
+    const Value uDen = unwrapSingletonCells(den);
     if (!uNum.isCell() && !uDen.isCell()) return false;
 
     keel::usize r = 1u, c = 1u;
@@ -90,12 +92,12 @@ bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
         c = uDen.dims().cols();
     }
 
-    numOut = Value::cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
+    numOut = cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
         const keel::usize idx = col * r + row;
         const Value &ni = uNum.isCell() ? uNum.cellAt(idx) : uNum;
         return rowVec(tfCoeffArg(ni, fn, "num", broadNum, mr), mr);
     });
-    denOut = Value::cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
+    denOut = cellFromGrid(r, c, mr, [&](keel::usize row, keel::usize col) {
         const keel::usize idx = col * r + row;
         const Value &di = uDen.isCell() ? uDen.cellAt(idx) : uDen;
         return rowVec(tfCoeffArg(di, fn, "den", false, mr), mr);
@@ -111,7 +113,7 @@ Value ssMatArg(const Value &m, const char *fn, const char *argName, keel::Alloca
     if (t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE || isIntegerType(t))
         return numkit::toDoubleMatrixWithStringCodes(m, mr);
     throw Error(keel::format("{}: input ({}) must be a numeric or complex matrix (got a {} {} array).",
-                             fn, argName, m.shapeString(), mtypeName(t)),
+                             fn, argName, m.dims().toString(), mtypeName(t)),
                 0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
 }
 
@@ -139,7 +141,7 @@ void validateSsBlocks(const Value &a, const Value &b, const Value &c, const Valu
 
     const auto blockErr = [&](const char *arg, const Value &v) {
         throw Error(keel::format("ss: input ({}) has shape {}, which is inconsistent with the other A/B/C/D blocks.",
-                                 arg, v.shapeString()),
+                                 arg, v.dims().toString()),
                     0, 0, "ss", "", keel::format("numkit:ss:{}", arg));
     };
     if (av.numel() > 1u && av.dims().rows() != av.dims().cols())
@@ -254,13 +256,13 @@ Value buildStaticGainTf(const Value &gainMat, keel::f64 ts, keel::Allocator *mr)
     const Value gm = copyNumericMat(ssMatArg(gainMat, "tf", "num", mr), mr);
     const keel::usize ny = gm.dims().rows();
     const keel::usize nu = gm.dims().cols();
-    Value numC = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+    Value numC = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
         const keel::usize idx = c * ny + r;
         if (gm.isComplex())
             return Value::complexScalar(gm.complexData()[idx], mr);
         return Value::scalar(gm.doubleData()[idx], mr);
     });
-    Value denC = Value::cellFromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
+    Value denC = cellFromGrid(ny, nu, mr, [&](keel::usize, keel::usize) {
         return Value::scalar(1.0, mr);
     });
     Value s = detail::taggedLtiStruct("tf", ts, mr);
@@ -287,11 +289,11 @@ Value buildZpkCore(const Value &z, const Value &p, const Value &k, keel::f64 ts,
         throw Error("zpk: MIMO Z, P, and K dimensions must match",
                     0, 0, "zpk", "", "numkit:zpk:mimoSize");
     }
-    Value zCell = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+    Value zCell = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
         const Value &elem = z.isCell() ? z.cellAt(c * ny + r) : z;
         return rowVec(elem, mr);
     });
-    Value pCell = Value::cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
+    Value pCell = cellFromGrid(ny, nu, mr, [&](keel::usize r, keel::usize c) {
         const Value &elem = p.isCell() ? p.cellAt(c * ny + r) : p;
         return rowVec(elem, mr);
     });
