@@ -93,7 +93,7 @@ if(NOT TARGET stem::control)
     FetchContent_Declare(
         stem_control
         GIT_REPOSITORY https://github.com/stemcpp/control.git
-        GIT_TAG        4b4f452da48bd48f3fae5c7a0d654d45f5748cf0
+        GIT_TAG        3b9534ab99d09a0f0f39e06bebd33d6f66568755
     )
     FetchContent_MakeAvailable(stem_control)
 endif()
@@ -117,7 +117,7 @@ if(NOT TARGET stem::poly)
     FetchContent_Declare(
         stem_poly
         GIT_REPOSITORY https://github.com/stemcpp/poly.git
-        GIT_TAG        197b4dbfc9a48d4afd747082595060202f8482b7
+        GIT_TAG        19ced6cd40514f609815fb275b015a35a495fefb
     )
     FetchContent_MakeAvailable(stem_poly)
 endif()
