@@ -6,7 +6,7 @@
 
 #include <numkit/bundle/standard_engine.hpp>
 #include <keel/math.h>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

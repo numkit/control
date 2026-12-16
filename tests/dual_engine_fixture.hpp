@@ -14,7 +14,7 @@
 
 #include <keel/core.h>
 #include <stdexcept>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <numkit/bundle/standard_engine.hpp>
 #include <cmath>
 #include <gtest/gtest.h>

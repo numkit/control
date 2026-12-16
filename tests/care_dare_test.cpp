@@ -6,7 +6,7 @@
 // eigenvalues, gain). One TEST_F per documented branch/output.
 
 #include <numkit/bundle/standard_engine.hpp>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

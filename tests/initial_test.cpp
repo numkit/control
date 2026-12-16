@@ -6,7 +6,7 @@
 // precision; the auto-grid horizon is a heuristic (matched to ~1e-7).
 
 #include <numkit/bundle/standard_engine.hpp>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

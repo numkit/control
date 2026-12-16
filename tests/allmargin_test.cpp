@@ -6,7 +6,7 @@
 // bisection), so margins match MATLAB to ~6 digits.
 
 #include <numkit/bundle/standard_engine.hpp>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;
