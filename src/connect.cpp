@@ -13,7 +13,7 @@ namespace numkit::control {
 
 namespace {
 
-keel::f64 combineTs(keel::f64 ts1, keel::f64 ts2, const char *op)
+keel::f64 combineTs(keel::f64 ts1, keel::f64 ts2, keel::StringRef op)
 {
     if (ts1 == 0.0 && ts2 == 0.0) return 0.0;
     if (ts1 == ts2) return ts1;
@@ -23,7 +23,7 @@ keel::f64 combineTs(keel::f64 ts1, keel::f64 ts2, const char *op)
                 0, 0, op, "", "numkit:control:Ts");
 }
 
-void validateConnectBlock(const Value &sys, const char *op)
+void validateConnectBlock(const Value &sys, keel::StringRef op)
 {
     if (!detail::isLtiModel(sys)) {
         if ((sys.isNumeric() || sys.isLogical()) && !sys.isComplex() && sys.dims().ndims() <= 2u)
@@ -55,7 +55,7 @@ blockNumDen(const Value &sys, keel::Allocator *mr)
     return detail::extractOpenLoopNumDen(sys, "control", mr);
 }
 
-keel::i32 parseFeedbackSign(const Value &signVal, const char *fn)
+keel::i32 parseFeedbackSign(const Value &signVal, keel::StringRef fn)
 {
     if (signVal.isUnset() || signVal.isEmpty()) return -1;
     const keel::f64 sv = argcheck::expectedReal(signVal, 3, "sign", fn);

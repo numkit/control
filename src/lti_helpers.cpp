@@ -23,7 +23,7 @@ const Value &unwrapCell1x1(const Value &v) noexcept
 }
 
 stem::control::StateSpace sisoTfToSs(const Value &tfStruct, const Value &numElem,
-                                     const Value &denElem, const char *fn,
+                                     const Value &denElem, keel::StringRef fn,
                                      keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -40,7 +40,7 @@ stem::control::StateSpace sisoTfToSs(const Value &tfStruct, const Value &numElem
 
 MimoSsValues packMimoSsFromBlocks(keel::usize ny, keel::usize nu,
                                   keel::ArrayRef<stem::control::StateSpace> blocks,
-                                  keel::f64 ts, const char *fn, keel::Allocator *mr)
+                                  keel::f64 ts, keel::StringRef fn, keel::Allocator *mr)
 {
     auto ssRes = stem::control::mimo_ss_from_siso_blocks(ny, nu, blocks, mr);
     if (!ssRes.is_ok()) {
@@ -65,7 +65,7 @@ bool isDelayVarTf(const Value &tfStruct) noexcept
     return vs == "z^-1" || vs == "q^-1";
 }
 
-keel::f64 validateSampleTime(const Value &tsVal, const char *fn, keel::f64 fallback)
+keel::f64 validateSampleTime(const Value &tsVal, keel::StringRef fn, keel::f64 fallback)
 {
     if (tsVal.isUnset() || tsVal.isEmpty())
         return fallback;
@@ -81,7 +81,7 @@ keel::f64 validateSampleTime(const Value &tsVal, const char *fn, keel::f64 fallb
     return ts;
 }
 
-void validateNonZeroDen(keel::ArrayRef<keel::f64> den, const char *fn)
+void validateNonZeroDen(keel::ArrayRef<keel::f64> den, keel::StringRef fn)
 {
     const auto stripped = stem::control::poly_strip_leading(den);
     if (stripped.empty() || (stripped.size() == 1u && stripped[0] == 0.0)) {
@@ -153,7 +153,7 @@ tfChannelNumDenPositive(const Value &tfStruct, const Value &numElem,
     return {keel::move(nOut), keel::move(dOut)};
 }
 
-SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
+SisoSsData extractSisoSs(const Value &sys, keel::StringRef fn, keel::Allocator *mr)
 {
     if (!isLtiModel(sys)) {
         throw Error(keel::format("{}: input 1 (sys) must be an LTI model (tf/zpk/ss)", fn),
@@ -204,7 +204,7 @@ SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr)
     return out;
 }
 
-MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, keel::Allocator *mr)
+MimoSsValues extractMimoSs(const Value &sys, keel::StringRef fn, bool allowNumeric, keel::Allocator *mr)
 {
     if (!isLtiModel(sys)) {
         if (allowNumeric && (sys.isNumeric() || sys.isLogical())
@@ -302,7 +302,7 @@ MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, 
 }
 
 keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
-extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr)
+extractOpenLoopNumDen(const Value &sys, keel::StringRef fn, keel::Allocator *mr)
 {
     if (isLtiModel(sys)) {
         const Value &d = ltiStruct(sys);

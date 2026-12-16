@@ -114,7 +114,7 @@ inline bool isLtiKind(const Value &v, keel::StringRef want)
     return ltiKindOf(v) == want;
 }
 
-inline Value taggedLtiStruct(const char *kind, keel::f64 ts, keel::Allocator *mr)
+inline Value taggedLtiStruct(keel::StringRef kind, keel::f64 ts, keel::Allocator *mr)
 {
     Value s = structs::create(mr);
     structs::fieldMut(s, "kind") = Value::fromString(kind, mr);
@@ -235,16 +235,16 @@ struct MimoSsValues
 };
 
 bool isDelayVarTf(const Value &tfStruct) noexcept;
-keel::f64 validateSampleTime(const Value &tsVal, const char *fn, keel::f64 fallback = 0.0);
-void validateNonZeroDen(keel::ArrayRef<keel::f64> den, const char *fn);
+keel::f64 validateSampleTime(const Value &tsVal, keel::StringRef fn, keel::f64 fallback = 0.0);
+void validateNonZeroDen(keel::ArrayRef<keel::f64> den, keel::StringRef fn);
 LtiIoDims ltiIoDims(const Value &sys);
 keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
 tfChannelNumDenPositive(const Value &tfStruct, const Value &numElem,
                         const Value &denElem, keel::Allocator *mr);
-SisoSsData extractSisoSs(const Value &sys, const char *fn, keel::Allocator *mr);
-MimoSsValues extractMimoSs(const Value &sys, const char *fn, bool allowNumeric, keel::Allocator *mr);
+SisoSsData extractSisoSs(const Value &sys, keel::StringRef fn, keel::Allocator *mr);
+MimoSsValues extractMimoSs(const Value &sys, keel::StringRef fn, bool allowNumeric, keel::Allocator *mr);
 keel::Pair<keel::Array<keel::f64>, keel::Array<keel::f64>>
-extractOpenLoopNumDen(const Value &sys, const char *fn, keel::Allocator *mr);
+extractOpenLoopNumDen(const Value &sys, keel::StringRef fn, keel::Allocator *mr);
 Value collapseRealIfZeroImag(const Value &v, keel::Allocator *mr);
 Value polyRoots(const Value &p, keel::Allocator *mr);
 Value polyFromRoots(const Value &r, keel::Allocator *mr);

@@ -27,7 +27,7 @@ Value rowVec(const Value &v, keel::Allocator *mr)
     return r;
 }
 
-Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::Allocator *mr)
+Value checkedRowVec(const Value &v, keel::StringRef fn, bool checkNonZeroDen, keel::Allocator *mr)
 {
     Value rv = rowVec(v, mr);
     if (checkNonZeroDen && !rv.isComplex()) {
@@ -37,7 +37,7 @@ Value checkedRowVec(const Value &v, const char *fn, bool checkNonZeroDen, keel::
     return rv;
 }
 
-Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
+Value tfCoeffArg(const Value &v, keel::StringRef fn, keel::StringRef argName,
                  bool broadNum, keel::Allocator *mr)
 {
     const Value u = cells::unwrapSingletons(v);
@@ -64,14 +64,14 @@ Value tfCoeffArg(const Value &v, const char *fn, const char *argName,
                                      fn, argName, u.dims().toString(), mtypeName(t)),
                         0, 0, fn, "", keel::format("numkit:{}:inputType", fn));
     }
-    if (keel::StringRef(argName) == "den" && !coerced.isComplex()) {
+    if (argName == "den" && !coerced.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         detail::validateNonZeroDen(coerce::viewDouble(coerced, scratch), fn);
     }
     return coerced;
 }
 
-bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
+bool buildMimoCellTf(const Value &num, const Value &den, keel::StringRef fn,
                      bool broadNum, Value &numOut, Value &denOut,
                      keel::Allocator *mr)
 {
@@ -108,7 +108,7 @@ bool buildMimoCellTf(const Value &num, const Value &den, const char *fn,
     return true;
 }
 
-Value ssMatArg(const Value &m, const char *fn, const char *argName, keel::Allocator *mr)
+Value ssMatArg(const Value &m, keel::StringRef fn, keel::StringRef argName, keel::Allocator *mr)
 {
     const ValueType t = m.type();
     if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
@@ -142,7 +142,7 @@ void validateSsBlocks(const Value &a, const Value &b, const Value &c, const Valu
     cv = ssMatArg(c, "ss", "C", mr);
     dv = ssMatArg(d, "ss", "D", mr);
 
-    const auto blockErr = [&](const char *arg, const Value &v) {
+    const auto blockErr = [&](keel::StringRef arg, const Value &v) {
         throw Error(keel::format("ss: input ({}) has shape {}, which is inconsistent with the other A/B/C/D blocks.",
                                  arg, v.dims().toString()),
                     0, 0, "ss", "", keel::format("numkit:ss:{}", arg));
@@ -217,7 +217,7 @@ Value buildTfCore(const Value &num, const Value &den, keel::f64 ts,
         structs::fieldMut(s, "num") = keel::move(numC);
         structs::fieldMut(s, "den") = keel::move(denC);
     } else {
-        const char *fn = broadNum ? "filt" : "tf";
+        const keel::StringRef fn = broadNum ? keel::StringRef("filt") : keel::StringRef("tf");
         numC = tfCoeffArg(num, fn, "num", broadNum, mr);
         denC = tfCoeffArg(den, fn, "den", false, mr);
         structs::fieldMut(s, "num") = rowVec(numC, mr);

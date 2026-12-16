@@ -10,7 +10,7 @@ namespace numkit::control {
 
 namespace {
 
-void verifyLyapInputs(const Value &a, const Value &q, const char *name)
+void verifyLyapInputs(const Value &a, const Value &q, keel::StringRef name)
 {
     detail::requireCoercibleMatrix(a, name, "A", 1);
     detail::requireCoercibleMatrix(q, name, "Q", 2);
@@ -24,7 +24,7 @@ void verifyLyapInputs(const Value &a, const Value &q, const char *name)
     }
 }
 
-void verifySylvesterInputs(const Value &a, const Value &b, const Value &c, const char *name)
+void verifySylvesterInputs(const Value &a, const Value &b, const Value &c, keel::StringRef name)
 {
     detail::requireCoercibleMatrix(a, name, "A", 1);
     detail::requireCoercibleMatrix(b, name, "B", 2);
@@ -43,7 +43,7 @@ void verifySylvesterInputs(const Value &a, const Value &b, const Value &c, const
     }
 }
 
-void raiseLyapStatus(keel::Error err, const char *fn)
+void raiseLyapStatus(keel::Error err, keel::StringRef fn)
 {
     if (!err.is_ok()) {
         throw Error(keel::format("{}: the Lyapunov equation is singular (check that A is stable / the equation is solvable)", fn),
@@ -52,7 +52,7 @@ void raiseLyapStatus(keel::Error err, const char *fn)
 }
 
 Value solveSylvester(const Value &av, const Value &bv, const Value &cv, bool discrete,
-                     const char *fn, keel::Allocator *mr)
+                     keel::StringRef fn, keel::Allocator *mr)
 {
     verifySylvesterInputs(av, bv, cv, fn);
     const keel::usize m = av.dims().rows();
@@ -93,7 +93,7 @@ Value solveSylvester(const Value &av, const Value &bv, const Value &cv, bool dis
 }
 
 Value solveLyapunov(const Value &av, const Value &qv, keel::ArrayRef<Value> opts,
-                    bool discrete, const char *fn, keel::Allocator *mr)
+                    bool discrete, keel::StringRef fn, keel::Allocator *mr)
 {
     if (!opts.empty() && !opts[0].isUnset())
         return solveSylvester(av, qv, opts[0], discrete, fn, mr);

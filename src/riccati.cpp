@@ -27,7 +27,7 @@ Value polesToValue(keel::ArrayRef<keel::c64> l, keel::Allocator *mr)
 }
 
 void verifyRiccatiShapes(const Value &a, const Value &b, const Value &q,
-                        const Value &r, const char *name,
+                        const Value &r, keel::StringRef name,
                         keel::usize &n, keel::usize &m)
 {
     if (a.dims().rows() != a.dims().cols())
@@ -43,7 +43,7 @@ void verifyRiccatiShapes(const Value &a, const Value &b, const Value &q,
 }
 
 void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value &rv,
-                  keel::ArrayRef<Value> opts, bool discrete, const char *fn,
+                  keel::ArrayRef<Value> opts, bool discrete, keel::StringRef fn,
                   keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     const Value r = rv.isUnset() ? createEye(bv.dims().cols(), ValueType::DOUBLE, mr) : rv;
@@ -99,7 +99,7 @@ void solveRiccati(const Value &av, const Value &bv, const Value &qv, const Value
 }
 
 void solveLqr(const Value &aOrSys, const Value &bOrQ, const Value &qOrR,
-              const Value &rOrN, const Value &nOpt, bool discrete, const char *fn,
+              const Value &rOrN, const Value &nOpt, bool discrete, keel::StringRef fn,
               keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     keel::usize total = 0u;

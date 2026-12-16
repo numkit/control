@@ -233,7 +233,7 @@ Value indexSs2D(const Value &srcData,
     return wrapLtiObject("ss", keel::move(out), mr);
 }
 
-BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
+BuiltinClass makeCommonLtiClass(keel::StringRef clsName, BuiltinFn ctorFn)
 {
     BuiltinClass cls;
     cls.name = keel::String::from(clsName);
@@ -253,11 +253,11 @@ BuiltinClass makeCommonLtiClass(const char *clsName, BuiltinFn ctorFn)
             out = numkit::structs::field(*d, name);
             return true;
         }
-        if (keel::StringRef(clsName) == "frd") {
+        if (clsName == "frd") {
             if (name == "ResponseData" && numkit::structs::hasField(*d, "resp")) { out = numkit::structs::field(*d, "resp"); return true; }
             if (name == "Frequency" && numkit::structs::hasField(*d, "freq")) { out = numkit::structs::field(*d, "freq"); return true; }
         }
-        if (keel::StringRef(clsName) == "ss" && name.size() == 1u) {
+        if (clsName == "ss" && name.size() == 1u) {
             const char up = keel::to_ascii_upper(name[0]);
             char upBuf[2] = {up, '\0'};
             const keel::StringRef upField(upBuf, 1u);

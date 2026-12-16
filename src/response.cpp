@@ -287,7 +287,7 @@ Value runLsimCore(const Value &sys, const Value &uIn, const Value &tIn,
 }
 
 void runMimoStepOrImpulse(const Value &model, const Value &tIn, bool isImpulse,
-                          const char *fn, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+                          keel::StringRef fn, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto m = detail::extractMimoSs(model, fn, false, scratch.allocator());

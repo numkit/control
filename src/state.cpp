@@ -21,7 +21,7 @@ struct StateMatrices
     Value a, b, c, d;
 };
 
-StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocator *mr)
+StateMatrices pullStateMatrices(const Value &sys, keel::StringRef fn, keel::Allocator *mr)
 {
     const Value &sd = detail::ltiStruct(sys);
     StateMatrices out;
@@ -53,8 +53,8 @@ StateMatrices pullStateMatrices(const Value &sys, const char *fn, keel::Allocato
                 0, 0, fn, "", keel::format("numkit:{}:kind", fn));
 }
 
-void verifyPairMatrices(const Value &a, const Value &x, const char *fn,
-                        const char *xName, keel::i32 xNum)
+void verifyPairMatrices(const Value &a, const Value &x, keel::StringRef fn,
+                        keel::StringRef xName, keel::i32 xNum)
 {
     detail::requireCoercibleMatrix(a, fn, "A", 1);
     detail::requireNonIntegerMatrix(a, fn, "A", 1);
@@ -105,7 +105,7 @@ void verifyPlaceInputs(const Value &av, const Value &bv, const Value &pv)
 void raiseLyapError(bool discrete, keel::Error err)
 {
     if (err.is_ok()) return;
-    const char *fn = discrete ? "dlyap" : "lyap";
+    const keel::StringRef fn = discrete ? keel::StringRef("dlyap") : keel::StringRef("lyap");
     throw Error(discrete
                     ? "dlyap: system is singular (A has eigenvalues with product 1)"
                     : "lyap: system is singular (A has eigenvalues with zero sum)",
