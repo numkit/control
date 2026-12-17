@@ -59,7 +59,7 @@ keel::i32 parseFeedbackSign(const Value &signVal, keel::StringRef fn)
 {
     if (signVal.isUnset() || signVal.isEmpty()) return -1;
     const keel::f64 sv = argcheck::expectedReal(signVal, 3, "sign", fn);
-    argcheck::expectedInteger(sv, 3, "sign", fn);
+    keel::discard(argcheck::expectedInteger(sv, 3, "sign", fn));
     if (sv != 1.0 && sv != -1.0)
         throw Error("feedback: sign must be 1 or -1", 0, 0, fn, "", "numkit:feedback:signNotChoice");
     return keel::as<keel::i32>(sv);
