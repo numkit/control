@@ -34,7 +34,7 @@ if(NOT TARGET numkit_value)
     endif()
 endif()
 
-if(NOT TARGET numkit_value_c AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
+if(NOT EMSCRIPTEN AND NOT NUMKIT_STATIC_PLUGINS AND NOT TARGET numkit_value_c AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
     add_library(numkit_value_c SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
     add_library(numkit::value_c ALIAS numkit_value_c)
     target_compile_definitions(numkit_value_c PRIVATE NUMKIT_VALUE_C_BUILD=1)
@@ -123,24 +123,45 @@ set(CONTROL_SOURCES
     src/state.cpp
 )
 
-# Shared plugin module
-add_library(numkit_control SHARED ${CONTROL_SOURCES})
-add_library(numkit::control ALIAS numkit_control)
+if(EMSCRIPTEN OR NUMKIT_STATIC_PLUGINS)
+    list(REMOVE_ITEM CONTROL_SOURCES src/c_api.cpp)
+    add_library(numkit_control STATIC ${CONTROL_SOURCES})
+    add_library(numkit::control ALIAS numkit_control)
+    target_compile_definitions(numkit_control
+        PUBLIC NUMKIT_CONTROL_STATIC=1
+        PRIVATE NUMKIT_PLUGIN_BUILD=1 NUMKIT_STATIC_PLUGIN=1
+    )
+    target_include_directories(numkit_control
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(numkit_control
+        PUBLIC numkit_value numkit_sys
+        PRIVATE stem::control stem::poly
+    )
+else()
+    # Shared plugin module
+    add_library(numkit_control SHARED ${CONTROL_SOURCES})
+    add_library(numkit::control ALIAS numkit_control)
 
-target_compile_definitions(numkit_control PRIVATE NUMKIT_PLUGIN_BUILD=1)
+    target_compile_definitions(numkit_control PRIVATE NUMKIT_PLUGIN_BUILD=1)
 
-target_include_directories(numkit_control
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
+    target_include_directories(numkit_control
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
 
-target_link_libraries(numkit_control
-    PUBLIC numkit_value numkit_sys numkit_value_c
-    PRIVATE stem::control stem::poly
-)
+    target_link_libraries(numkit_control
+        PUBLIC numkit_value numkit_sys numkit_value_c
+        PRIVATE stem::control stem::poly
+    )
+endif()
 if(APPLE)
     set_target_properties(numkit_control PROPERTIES
         BUILD_RPATH "@loader_path;@loader_path/..;@loader_path/../../lib;@loader_path/../../../lib"
