@@ -27,16 +27,6 @@ Value rowVec(const Value &v, keel::Allocator *mr)
     return r;
 }
 
-Value checkedRowVec(const Value &v, keel::StringRef fn, bool checkNonZeroDen, keel::Allocator *mr)
-{
-    Value rv = rowVec(v, mr);
-    if (checkNonZeroDen && !rv.isComplex()) {
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        detail::validateNonZeroDen(coerce::viewDouble(rv, scratch), fn);
-    }
-    return rv;
-}
-
 Value tfCoeffArg(const Value &v, keel::StringRef fn, keel::StringRef argName,
                  bool broadNum, keel::Allocator *mr)
 {
@@ -483,7 +473,7 @@ Value frd(const Value &response, const Value &frequency, const Value &ts,
                            : detail::validateSampleTime(ts, "frd", detail::ltiSampleTime(response));
     } else {
         tsVal = tsConsumed ? 0.0 : detail::validateSampleTime(ts, "frd", 0.0);
-        if (response.dims().ndims() >= 3u) {
+        if (response.dims().ndims() >= 3) {
             if (response.dims().pages() != nw)
                 throw Error("frd: 3D response third dimension must match length(frequency)",
                             0, 0, "frd", "", "numkit:frd:size");

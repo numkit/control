@@ -26,7 +26,7 @@ keel::f64 combineTs(keel::f64 ts1, keel::f64 ts2, keel::StringRef op)
 void validateConnectBlock(const Value &sys, keel::StringRef op)
 {
     if (!detail::isLtiModel(sys)) {
-        if ((sys.isNumeric() || sys.isLogical()) && !sys.isComplex() && sys.dims().ndims() <= 2u)
+        if ((sys.isNumeric() || sys.isLogical()) && !sys.isComplex() && sys.dims().ndims() <= 2)
             return;
         throw Error(keel::format("{}: system block must be an LTI model (tf/zpk/ss) or real gain matrix", op),
                     0, 0, op, "", keel::format("numkit:{}:kind", op));

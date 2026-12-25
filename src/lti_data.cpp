@@ -334,7 +334,7 @@ void frdata(const Value &sys, keel::ArrayRef<Value> opts,
     if (outs.size() >= 1u) {
         if (asVector) {
             outs[0] = colVec(rv, mr);
-        } else if (rv.dims().ndims() >= 3u) {
+        } else if (rv.dims().ndims() >= 3) {
             outs[0] = rv;
         } else {
             const keel::usize nw = rv.numel();

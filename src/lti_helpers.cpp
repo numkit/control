@@ -125,7 +125,7 @@ LtiIoDims ltiIoDims(const Value &sys)
     }
     if (kind == "frd" && numkit::structs::hasField(d, "resp")) {
         const Value &rv = numkit::structs::field(d, "resp");
-        if (rv.dims().ndims() >= 3u)
+        if (rv.dims().ndims() >= 3)
             return {rv.dims().rows(), rv.dims().cols()};
         if (rv.dims().rows() > 1u && rv.dims().cols() > 1u)
             return {rv.dims().rows(), rv.dims().cols()};
@@ -208,7 +208,7 @@ MimoSsValues extractMimoSs(const Value &sys, keel::StringRef fn, bool allowNumer
 {
     if (!isLtiModel(sys)) {
         if (allowNumeric && (sys.isNumeric() || sys.isLogical())
-            && !sys.isComplex() && sys.dims().ndims() <= 2u) {
+            && !sys.isComplex() && sys.dims().ndims() <= 2) {
             MimoSsValues out;
             out.n = 0u;
             out.ny = sys.dims().rows();
