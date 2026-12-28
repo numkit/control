@@ -5,7 +5,7 @@
 // from MATLAB R2025b. The explicit-grid form matches to machine
 // precision; the auto-grid horizon is a heuristic (matched to ~1e-7).
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
@@ -14,7 +14,7 @@ using namespace numkit;
 class InitialTest : public ::testing::Test
 {
 public:
-    StandardEngine engine;
+    numkit::test_support::TestEngine engine;
     void SetUp() override {}
     Value eval(const std::string &c) { return engine.eval(c); }
     double evalScalar(const std::string &c) { return eval(c).toScalar(); }

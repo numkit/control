@@ -4,7 +4,7 @@
 // white noise of intensity W. bugs/control/covar.md. Reference values from
 // MATLAB R2025b.
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <keel/math.h>
 #include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
@@ -14,7 +14,7 @@ using namespace numkit;
 class CovarTest : public ::testing::Test
 {
 public:
-    StandardEngine engine;
+    numkit::test_support::TestEngine engine;
     void SetUp() override {}
     Value eval(const std::string &c) { return engine.eval(c); }
     double evalScalar(const std::string &c) { return eval(c).toScalar(); }

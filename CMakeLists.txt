@@ -186,24 +186,24 @@ endif()
 
 if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
-    if(NOT TARGET numkit)
-        set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)
-        set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/CMakeLists.txt")
-            add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../engine" _deps/engine)
-        else()
-            FetchContent_Declare(
-                numkit_engine
-                GIT_REPOSITORY https://github.com/numkit/engine.git
-                GIT_TAG main
-            )
-            FetchContent_MakeAvailable(numkit_engine)
+    set(_tb_saved_bt ${NUMKIT_BUILD_TESTS})
+    set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)
+    set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    foreach(_tb_tdep engine m_lang math linalg dsp ode optim io str time table)
+        if(NOT TARGET numkit_${_tb_tdep})
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${_tb_tdep}/CMakeLists.txt")
+                add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../${_tb_tdep}" _deps/numkit_${_tb_tdep})
+            else()
+                FetchContent_Declare(
+                    numkit_${_tb_tdep}
+                    GIT_REPOSITORY https://github.com/numkit/${_tb_tdep}.git
+                    GIT_TAG main
+                )
+                FetchContent_MakeAvailable(numkit_${_tb_tdep})
+            endif()
         endif()
-        if(TARGET numkit_engine AND NOT TARGET numkit)
-            add_library(numkit ALIAS numkit_engine)
-        endif()
-        set(NUMKIT_BUILD_TESTS ON CACHE BOOL "" FORCE)
-    endif()
+    endforeach()
+    set(NUMKIT_BUILD_TESTS ${_tb_saved_bt} CACHE BOOL "" FORCE)
 
     if(NOT TARGET GTest::gtest_main)
         set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -229,7 +229,17 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     )
     target_link_libraries(numkit_control_test PRIVATE
         numkit_control
-        numkit
+        numkit_engine
+        numkit_m_lang
+        numkit_math
+        numkit_linalg
+        numkit_dsp
+        numkit_ode
+        numkit_optim
+        numkit_io
+        numkit_str
+        numkit_time
+        numkit_table
         GTest::gtest_main
     )
     add_dependencies(numkit_control_test numkit_control)

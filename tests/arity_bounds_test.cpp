@@ -8,7 +8,7 @@
 // is registered qualified-only (bare belongs to signal), so the guard
 // imports it first.
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <numkit/engine/engine.hpp>
 #include <numkit/value/error.hpp>
 #include <gtest/gtest.h>
@@ -87,7 +87,7 @@ std::string callExpr(const Case &c)
 class ControlArityBoundsTest : public ::testing::TestWithParam<Case>
 {
 public:
-    numkit::StandardEngine engine;
+    numkit::test_support::TestEngine engine;
 };
 
 TEST_P(ControlArityBoundsTest, RejectsMaxPlusOne)

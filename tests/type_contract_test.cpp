@@ -10,7 +10,7 @@
 // answers garbage sys-args with clean rejections where nk used to
 // crash raw (cell/string) or silently drop imaginary parts.
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <keel/math.h>
 #include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
@@ -20,7 +20,7 @@ using namespace numkit;
 class ControlTypeContractTest : public ::testing::Test
 {
 public:
-    StandardEngine engine;
+    numkit::test_support::TestEngine engine;
     Value eval(const std::string &c) { return engine.eval(c); }
     double evalScalar(const std::string &c) { return eval(c).toScalar(); }
     // Assert that `expr` throws with exactly this nk identifier.
